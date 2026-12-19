@@ -14,9 +14,9 @@ A wide terminal gets the three rows in full: the whole path, the 10-cell bars, a
 
 **Out of weekly limit, on usage credits**
 
-![The same statusline once the weekly limit is spent: the weekly gauge at 100% with its reset date, followed in red by the usage-credit balance and how long it will last at the current pace](screenshot-credits.png)
+![The same statusline once the weekly limit is spent: the weekly gauge at 100% with its reset date, followed in red by the usage-credit balance and how long it will last at the current pace](screenshot-usage-credits.png)
 
-The weekly limit is spent, so work is running on usage credits: after the weekly gauge comes the credit balance, the same figure claude.ai shows. It's red with `out in ~8h` because, at the pace credits have been going since the limit ran out, they won't last until the limit resets on Dec 21. That's the cue to top up with `/usage-credits`, slow down, or switch to a cheaper model. While the balance will last, it's green with no warning.
+The weekly limit is spent, so work is running on usage credits: after the weekly gauge comes the credit balance, the same figure claude.ai shows. It's red with `out in ~8h` because, at the pace credits have been going since the limit ran out, they won't last until the limit resets on Dec 21. That's the cue to top up with `/usage-credits`, slow down, or switch to a cheaper model. While the balance will last, it's green with no warning. Below the spacer row is Claude Code's own footer, as in the other shots.
 
 **Phone**
 
