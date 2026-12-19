@@ -30,6 +30,9 @@ export CLAUDE_CODE_ENTRYPOINT
 # Row 3 shows the computer name; pin it so expectations don't depend on the machine running the suite.
 CLAUDE_SL_HOST="test-host"
 export CLAUDE_SL_HOST
+# Scenarios that unset CLAUDE_SL_HOST test the $HOSTNAME fallback; no macOS LocalHostName there.
+CLAUDE_SL_LOCAL_HOSTNAME=""
+export CLAUDE_SL_LOCAL_HOSTNAME
 # Claude Code exports COLUMNS and the script fits its rows to it; unset it (and any width pin) so
 # layout expectations don't depend on the terminal the suite runs in. The width scenarios set
 # CLAUDE_SL_WIDTH themselves.
@@ -1223,6 +1226,22 @@ check "Row 3: computer · account email · session" "$([ "$(printf '%s\n' "$out"
 out=$(echo '{"workspace":{"current_dir":"/tmp"},"session_id":"id123456-zz"}' \
   | env -u CLAUDE_SL_ACCOUNT -u CLAUDE_SL_HOST CLAUDE_CONFIG_DIR="$id_dir" HOSTNAME="box-7.corp.example.com" bash "$SCRIPT" 2>/dev/null | strip)
 check "Row 3: cached account, hostname trimmed to its first label" "$([ "$(printf '%s\n' "$out" | sed -n 3p)" = "⌂ box-7 · dev@example.com · #id123456" ] && echo ok)" "$out"
+# macOS: the LocalHostName (System Settings' name) wins over a network-assigned hostname, which
+# a router can hand out with dots in it ("teds.mac.studio.lan" used to show as "teds").
+out=$(echo '{"workspace":{"current_dir":"/tmp"},"session_id":"id123456-zz"}' \
+  | env -u CLAUDE_SL_ACCOUNT -u CLAUDE_SL_HOST CLAUDE_SL_LOCAL_HOSTNAME="Teds-Mac-Studio" CLAUDE_CONFIG_DIR="$id_dir" HOSTNAME="teds.mac.studio.lan" bash "$SCRIPT" 2>/dev/null | strip)
+check "Row 3: macOS LocalHostName beats a dotted network hostname" "$([ "$(printf '%s\n' "$out" | sed -n 3p)" = "⌂ Teds-Mac-Studio · dev@example.com · #id123456" ] && echo ok)" "$out"
+# ...and the real lookup is cached: a second tick reads the cache file instead of running scutil.
+if [[ "$OSTYPE" == darwin* ]]; then
+  rm -f "$CLAUDE_SL_CACHE_DIR/claude-sl-host"
+  out=$(echo '{"workspace":{"current_dir":"/tmp"}}' | env -u CLAUDE_SL_HOST -u CLAUDE_SL_LOCAL_HOSTNAME HOSTNAME="x.y" bash "$SCRIPT" 2>/dev/null | strip)
+  printf '%s\037cached-name' "$(date +%s)" > "$CLAUDE_SL_CACHE_DIR/claude-sl-host"
+  out2=$(echo '{"workspace":{"current_dir":"/tmp"}}' | env -u CLAUDE_SL_HOST -u CLAUDE_SL_LOCAL_HOSTNAME HOSTNAME="x.y" bash "$SCRIPT" 2>/dev/null | strip)
+  real=$(scutil --get LocalHostName 2>/dev/null)
+  check "Row 3: macOS LocalHostName is looked up once, then served from its cache" \
+    "$([[ "$out" == *"⌂ ${real:-x}"* ]] && [[ "$out2" == *"⌂ cached-name"* ]] && echo ok)" "$out // $out2"
+  rm -f "$CLAUDE_SL_CACHE_DIR/claude-sl-host"
+fi
 # CLAUDE_SL_IDENTITY=0 hides computer and account; the session stays; with nothing left the row is dropped
 out=$(echo '{"workspace":{"current_dir":"/tmp"},"session_id":"id123456-zz"}' \
   | env -u CLAUDE_SL_ACCOUNT CLAUDE_SL_IDENTITY=0 CLAUDE_CONFIG_DIR="$id_dir" bash "$SCRIPT" 2>/dev/null | strip)

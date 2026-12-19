@@ -1235,12 +1235,38 @@ if (( max_w > 0 )); then
 fi
 
 # --- Row 3: who ---
-# Computer: bash's own $HOSTNAME (no fork), minus the domain — "Teds-Mac-Studio.local" →
-# "Teds-Mac-Studio". It tells sessions on different machines (ssh, remote control) apart.
-# CLAUDE_SL_HOST overrides it (a friendlier name; empty hides it). Account: the logged-in email
-# from the account lookup above; absent with API-key auth. CLAUDE_SL_IDENTITY=0 hides both.
+# Computer: it tells sessions on different machines (ssh, remote control) apart.
+# On macOS that's the LocalHostName — the name set in System Settings ("Teds-Mac-Studio"). The
+# hostname can't be trusted there: with no HostName set, macOS takes whatever the network hands
+# out, and a router that answers "teds.mac.studio.lan" turned it into "teds". Reading it costs a
+# scutil fork, so it is cached for an hour ("<checked_at>\037<name>"); a rename in System
+# Settings shows within that. Elsewhere, or if that lookup fails, it's bash's own $HOSTNAME (no
+# fork) minus the domain — "box-7.corp.example.com" → "box-7".
+# CLAUDE_SL_HOST overrides it (a friendlier name; empty hides it); CLAUDE_SL_LOCAL_HOSTNAME pins
+# the macOS name (used by the test suite; empty = none). Account: the logged-in email from the
+# account lookup above; absent with API-key auth. CLAUDE_SL_IDENTITY=0 hides both.
+local_host_name() {   # → _local_host (empty when not on macOS or unavailable)
+  _local_host=""
+  if [ -n "${CLAUDE_SL_LOCAL_HOSTNAME+set}" ]; then
+    _local_host="$CLAUDE_SL_LOCAL_HOSTNAME"; return
+  fi
+  [[ "${OSTYPE-}" == darwin* ]] || return
+  local rec="${cache_dir}/claude-sl-host" at="" name=""
+  [ -f "$rec" ] && IFS=$'\037' read -r at name < "$rec" 2>/dev/null
+  [[ "$at" =~ ^[0-9]+$ ]] || at=0
+  if (( now_ts - at >= 3600 )); then
+    name=$(scutil --get LocalHostName 2>/dev/null)
+    printf '%s\037%s' "$now_ts" "$name" > "${rec}.$$" 2>/dev/null && mv "${rec}.$$" "$rec"
+  fi
+  _local_host="$name"
+}
 if [ "${CLAUDE_SL_IDENTITY-1}" != "0" ]; then
-  host="${CLAUDE_SL_HOST-${HOSTNAME%%.*}}"
+  if [ -n "${CLAUDE_SL_HOST+set}" ]; then
+    host="$CLAUDE_SL_HOST"
+  else
+    local_host_name
+    host="${_local_host:-${HOSTNAME%%.*}}"
+  fi
   host="${host//[^[:print:]]/}"
   [ -n "$host" ] && identity_row+=("${C_GREY}⌂ ${host}${C_RESET}")
   [ -n "$account_label" ] && identity_row+=("${C_GREY}${account_label}${C_RESET}")
