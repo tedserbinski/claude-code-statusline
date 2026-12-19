@@ -23,6 +23,10 @@ export CLAUDE_SL_USAGE_TTL
 # real ~/.local/bin/claude symlink. Scenarios that send "version":"2.1.0" are up to date.
 CLAUDE_SL_INSTALLED_VERSION="2.1.0"
 export CLAUDE_SL_INSTALLED_VERSION
+# Update markers are only shown to CLI sessions; pin that so running the suite from Claude Desktop
+# or an IDE extension doesn't change the expectations.
+CLAUDE_CODE_ENTRYPOINT="cli"
+export CLAUDE_CODE_ENTRYPOINT
 # Row 3 shows the computer name; pin it so expectations don't depend on the machine running the suite.
 CLAUDE_SL_HOST="test-host"
 export CLAUDE_SL_HOST
@@ -1024,14 +1028,14 @@ rm -f "$TMPFILE.ref"
 TOTAL=$((TOTAL + 1))
 acct_dir=$(mktemp -d)
 acct_rec="$CLAUDE_SL_CACHE_DIR/claude-sl-account-${acct_dir//[^A-Za-z0-9._-]/_}"
-printf '{"oauthAccount":{"accountUuid":"acct-new","emailAddress":"new@example.com"}}' > "$acct_dir/.claude.json"
+printf '{"oauthAccount":{"accountUuid":"acct-new","emailAddress":"new@example.com","organizationUuid":"org-1"}}' > "$acct_dir/.claude.json"
 printf 'acct-old' > "$acct_rec"
 echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":33,\"resets_at\":$(( $(date +%s) + 3600 ))}}}" \
   | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$acct_dir" bash "$SCRIPT" >/dev/null 2>&1
 acct_line=$(tr '\037' ' ' < "$acct_rec")
-if [[ "$acct_line" =~ ^[0-9]+\ acct-new\ new@example\.com$ ]] && [ -f "$CLAUDE_SL_CACHE_DIR/claude-sl-rate-acct-new" ]; then
+if [[ "$acct_line" =~ ^[0-9]+\ acct-new\ new@example\.com\ org-1$ ]] && [ -f "$CLAUDE_SL_CACHE_DIR/claude-sl-rate-acct-new" ]; then
   PASS=$((PASS + 1))
-  printf "  \033[32m✓\033[0m Legacy account cache refreshed into <checked_at><sep><account><sep><email>\n"
+  printf "  \033[32m✓\033[0m Legacy account cache refreshed into <checked_at><sep><account><sep><email><sep><org>\n"
 else
   FAIL=$((FAIL + 1))
   printf "  \033[31m✗\033[0m Account cache not refreshed — got: %s\n" "$acct_line"
@@ -1096,11 +1100,17 @@ if [ -n "$comma_locale" ]; then
   check "Locale without am/pm shows a 24-hour reset time" "$r" "wanted ↻$expect24 in: $out"
 fi
 
-# P3: rounding is exact at the edges
+strip() { sed 's/\x1b\[[0-9;]*m//g'; }
+# P3: rounding is exact at the edges, and 100% is only ever shown for a limit that is really spent:
+# 99.5–99.99 must not round up to a "100%" (and a full bar) while there is still room left.
 fresh_rate
-out=$(echo '{"context_window":{"used_percentage":99.5},"rate_limits":{"five_hour":{"used_percentage":0.4}}}' | bash "$SCRIPT" 2>/dev/null)
-if [[ "$out" == *"⛁ 100%"* ]] && [[ "$out" == *"⏱ 0%"* ]]; then r=ok; else r=no; fi
-check "Rounding: 99.5 → 100%, 0.4 → 0%" "$r" "$out"
+out=$(echo '{"context_window":{"used_percentage":99.5},"rate_limits":{"five_hour":{"used_percentage":0.4},"seven_day":{"used_percentage":99.97}}}' | bash "$SCRIPT" 2>/dev/null | strip)
+if [[ "$out" == *"⛁ 99% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣀"* ]] && [[ "$out" == *"⏱ 0%"* ]] && [[ "$out" == *"⧖ 99% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣀"* ]]; then r=ok; else r=no; fi
+check "Rounding: 99.5/99.97 → 99% with one empty cell, 0.4 → 0%" "$r" "$out"
+fresh_rate
+out=$(echo '{"context_window":{"used_percentage":96},"rate_limits":{"seven_day":{"used_percentage":100.4}}}' | bash "$SCRIPT" 2>/dev/null | strip)
+if [[ "$out" == *"⛁ 96% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣀"* ]] && [[ "$out" == *"⧖ 100% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿"* ]]; then r=ok; else r=no; fi
+check "Bar is full only at 100%: 96% keeps a cell empty, 100.4 → 100% full" "$r" "$out"
 
 # P4: fields of the wrong type are skipped one by one — the rest still renders, nothing on stderr
 fresh_rate
@@ -1152,6 +1162,15 @@ rm -f "$fake_bin/bin/claude"; ln -s "$fake_bin/versions/2.1.9" "$fake_bin/bin/cl
 out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION PATH="$fake_bin/bin:$PATH" bash "$SCRIPT" 2>/dev/null)
 if [[ "$out" == *"v2.1.9 ↑"* ]]; then r=ok; else r=no; fi
 check "Versioned claude symlink still shows the pending update" "$r" "$out"
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.10"}' | env -u CLAUDE_SL_INSTALLED_VERSION PATH="$fake_bin/bin:$PATH" bash "$SCRIPT" 2>/dev/null)
+if [[ "$out" != *"↑"* ]]; then r=ok; else r=no; fi
+check "Running ahead of the installed version (2.1.10 vs 2.1.9) shows no update marker" "$r" "$out"
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION CLAUDE_CODE_ENTRYPOINT=claude-desktop PATH="$fake_bin/bin:$PATH" bash "$SCRIPT" 2>/dev/null)
+if [[ "$out" != *"↑"* ]]; then r=ok; else r=no; fi
+check "Claude Desktop's bundled Claude Code is not offered the CLI's version" "$r" "$out"
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION -u CLAUDE_CODE_ENTRYPOINT PATH="$fake_bin/bin:$PATH" bash "$SCRIPT" 2>/dev/null)
+if [[ "$out" == *"v2.1.9 ↑"* ]]; then r=ok; else r=no; fi
+check "No entrypoint (older Claude Code) still counts as the CLI" "$r" "$out"
 rm -rf "$fake_bin"
 
 # P9: a very deep directory still gets a git cache file (its name must fit in 255 bytes)
@@ -1197,7 +1216,6 @@ rm -rf "$prof_a" "$prof_b" "$CLAUDE_SL_CACHE_DIR"/claude-sl-account-* "$CLAUDE_S
 # P13: row 3 — computer, logged-in account (read from .claude.json), messaging name / session id
 id_dir=$(mktemp -d)
 printf '{"oauthAccount":{"accountUuid":"acct-id","emailAddress":"dev@example.com"}}' > "$id_dir/.claude.json"
-strip() { sed 's/\x1b\[[0-9;]*m//g'; }
 out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"},"session_id":"id123456-zz"}' \
   | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$id_dir" bash "$SCRIPT" 2>/dev/null | strip)
 check "Row 3: computer · account email · session" "$([ "$(printf '%s\n' "$out" | sed -n 3p)" = "⌂ test-host · dev@example.com · #id123456" ] && echo ok)" "$out"
@@ -1266,6 +1284,79 @@ check "Narrow terminal: short model names (◆ Fab 5.2 med, ⧖ 81% (Fab 89%) �
 printf '81\037%s\037%s\037Fable=89=%s' "$((port_now + 400000))" "$port_now" "$((port_now + 200000))" | sed $'s/^/\037'"0"$'\037/' > "$USAGE_CACHE"
 differ=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
 check "Model limit with its own reset time shows it inside the parentheses" "$([[ "$differ" =~ \(Fable\ 89%\ ↻[A-Z][a-z]+\.?\ [0-9]+\)\ ↻ ]] && echo ok)" "$differ"
+rm -f "$USAGE_CACHE" "$USAGE_CACHE.err"
+# The endpoint rounds utilization/percent to whole numbers (99.6 arrives as 100.0); the *_precise
+# fields beside them carry the real reading, so a nearly-spent limit doesn't show as spent.
+printf '{"five_hour":null,"seven_day":{"utilization":100.0,"utilization_precise":99.6,"resets_at":"%s"},"limits":[{"kind":"weekly_scoped","percent":100,"percent_precise":99.8,"resets_at":"%s","scope":{"model":{"id":null,"display_name":"Fable"}}}]}' \
+  "$(iso $((port_now + 400000)))" "$(iso $((port_now + 400000)))" > "$scoped_fx"
+echo '{"model":{"display_name":"Claude Fable 5.2"},"version":"2.1.0"}' \
+  | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$scoped_fx" bash "$SCRIPT" >/dev/null 2>&1
+for i in $(seq 1 50); do [ -f "$USAGE_CACHE" ] || [ -f "$USAGE_CACHE.err" ] && break; sleep 0.1; done
+precise=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
+check "Endpoint's precise utilization wins over its rounded one (99.6 → 99%, not 100%)" \
+  "$([[ "$precise" == *"⧖ 99% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣀ (Fable 99%) ↻"* ]] && echo ok)" "$precise"
+[[ "$precise" != *"left"* ]] || check "No credits segment while no limit is spent" no "$precise"
+rm -f "$USAGE_CACHE" "$USAGE_CACHE.err"
+# Usage credits: once a limit is really spent, the balance from prepaid/credits is shown, as
+# claude.ai's settings do ("234.51 credits"); the usage response only says whether credits are on
+# and how much of the monthly spend limit is left.
+credits_fx="$CLAUDE_SL_CACHE_DIR/credits-fixture.json"
+CREDITS_ANCHOR="$CLAUDE_SL_CACHE_DIR/claude-sl-credits-acct-a"
+credits_case() {   # $1 = JSON for the usage response's credit fields, $2 = prepaid/credits JSON → output
+  fresh_rate; rm -f "$USAGE_CACHE" "$USAGE_CACHE.err"
+  printf '{"five_hour":null,"seven_day":{"utilization":100.0,"utilization_precise":100.0,"resets_at":"%s"},%s}' \
+    "$(iso $((port_now + 400000)))" "$1" > "$scoped_fx"
+  printf '%s' "$2" > "$credits_fx"
+  echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' \
+    | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$scoped_fx" \
+      CLAUDE_SL_CREDITS_URL="file://$credits_fx" bash "$SCRIPT" >/dev/null 2>&1
+  for i in $(seq 1 50); do [ -f "$USAGE_CACHE" ] || [ -f "$USAGE_CACHE.err" ] && break; sleep 0.1; done
+  echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip
+}
+SPEND_ON='"spend":{"enabled":true,"used":{"amount_minor":1049,"currency":"USD","exponent":2},"limit":{"amount_minor":250000,"currency":"USD","exponent":2},"balance":null}'
+BAL='{"amount":23451,"currency":"USD","balance":{"money":null,"credits":{"amount_minor":23451,"exponent":2}},"auto_reload_settings":null}'
+rm -f "$CREDITS_ANCHOR"
+out=$(credits_case "$SPEND_ON" "$BAL")
+check "Spent weekly limit shows the usage-credit balance (234.51 credits), not the spend limit" \
+  "$([[ "$out" == *"⧖ 100% "*" · 234.51 credits"* ]] && [[ "$out" != *"2,4"* ]] && [ -f "$CREDITS_ANCHOR" ] && echo ok)" "$out"
+# An hour ago the balance was 300.00: at 65.49/h the 234.51 left runs out in ~3h, days before the reset.
+printf '%s\037%s' "$((port_now - 3600))" 30000 > "$CREDITS_ANCHOR"
+out=$(credits_case "$SPEND_ON" "$BAL")
+check "Credits that run out before the limit resets say when (· out in ~3h)" "$([[ "$out" == *"234.51 credits · out in ~3h"* ]] && echo ok)" "$out"
+# A slow burn that lasts past the reset stays quiet.
+printf '%s\037%s' "$((port_now - 3600))" 23500 > "$CREDITS_ANCHOR"
+out=$(credits_case "$SPEND_ON" "$BAL")
+check "Credits that last until the reset show no warning" "$([[ "$out" == *"234.51 credits"* ]] && [[ "$out" != *"out in"* ]] && echo ok)" "$out"
+# Auto-reload never runs out.
+printf '%s\037%s' "$((port_now - 3600))" 30000 > "$CREDITS_ANCHOR"
+out=$(credits_case "$SPEND_ON" '{"balance":{"credits":{"amount_minor":23451,"exponent":2}},"auto_reload_settings":{"threshold":1000}}')
+check "With auto-reload on, no out-of-credits warning" "$([[ "$out" == *"234.51 credits"* ]] && [[ "$out" != *"out in"* ]] && echo ok)" "$out"
+# A top-up (balance above the anchor) restarts the measurement.
+printf '%s\037%s' "$((port_now - 3600))" 10000 > "$CREDITS_ANCHOR"
+out=$(credits_case "$SPEND_ON" "$BAL")
+IFS=$'\037' read -r _ anchor_bal < "$CREDITS_ANCHOR"
+check "A top-up re-anchors the burn measurement" "$([ "$anchor_bal" = 23451 ] && [[ "$out" != *"out in"* ]] && echo ok)" "$anchor_bal / $out"
+# The monthly spend limit can bind first.
+out=$(credits_case '"spend":{"enabled":true,"used":{"amount_minor":9000},"limit":{"amount_minor":10000}}' "$BAL")
+check "A monthly spend limit below the balance is what's shown" "$([[ "$out" == *"10.00 credits to monthly limit"* ]] && echo ok)" "$out"
+# Older extra_usage shape works too; credits off or the balance unavailable → no segment.
+out=$(credits_case '"extra_usage":{"is_enabled":true,"monthly_limit":null,"used_credits":1049.0}' "$BAL")
+check "Older extra_usage shape still finds the balance" "$([[ "$out" == *"234.51 credits"* ]] && echo ok)" "$out"
+out=$(credits_case '"extra_usage":{"is_enabled":false,"monthly_limit":250000,"used_credits":0}' "$BAL")
+check "Credits turned off: no credits segment" "$([[ "$out" == *"⧖ 100%"* ]] && [[ "$out" != *"credits"* ]] && echo ok)" "$out"
+out=$(credits_case "$SPEND_ON" 'not json')
+check "Balance unavailable: no credits segment rather than a guess" "$([[ "$out" == *"⧖ 100%"* ]] && [[ "$out" != *"credits"* ]] && echo ok)" "$out"
+# A record in another layout (an earlier build wrote "<left>=<used>=<dp>=<currency>") is ignored.
+rm -f "$CREDITS_ANCHOR"
+printf '\037\037100.0\037%s\037%s\037\037248633=1367=2=USD' "$((port_now + 400000))" "$port_now" > "$USAGE_CACHE"
+out=$(echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
+check "A credits record in another layout is ignored" "$([[ "$out" != *"credits"* ]] && [ ! -f "$CREDITS_ANCHOR" ] && echo ok)" "$out"
+# Below 100% the anchor is dropped.
+printf '\037\03799.0\037%s\037%s\037\03723451=2=248000=0' "$((port_now + 400000))" "$port_now" > "$USAGE_CACHE"
+printf '%s\037%s' "$port_now" 23451 > "$CREDITS_ANCHOR"
+out=$(echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
+check "No spent limit: no credits segment, and the burn anchor is dropped" "$([[ "$out" != *"credits"* ]] && [ ! -f "$CREDITS_ANCHOR" ] && echo ok)" "$out"
+rm -f "$credits_fx" "$CREDITS_ANCHOR"
 rm -f "$scoped_fx" "$USAGE_CACHE" "$USAGE_CACHE.err"
 
 # P12: a shared (sticky) temp dir gets a private per-uid subdirectory; an unusable one falls back to ~/.cache

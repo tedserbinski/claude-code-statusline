@@ -73,6 +73,9 @@ bar_cells=10
 build_bar() {
   local pct=${1:-0} total=${2:-$bar_cells}
   local filled=$(( (pct * total + 50) / 100 ))
+  # A bar is full only at 100%: rounding would fill every cell from 95% (90% on 5 cells), which
+  # reads as "limit hit" while there's still room. Below 100 the last cell stays empty.
+  (( pct < 100 && filled >= total && total > 0 )) && filled=$(( total - 1 ))
   local fill="" track=""
   # 10 cells = 10% increments (5 cells = 20% on a narrow terminal). Braille fill: ⣿ (all 8 dots, gap-free) for filled, ⣀ (low baseline
   # dots) for the empty track. Swap these two glyphs to restyle (e.g. █/░ solid, ⡇/⡀ thin).
@@ -94,6 +97,7 @@ build_bar() {
 # under a comma-decimal one (de_DE, fr_FR, …) "42.6" is an invalid number — it printed an error
 # and truncated to 42. Negative, exponent-form (jq prints tiny values as 1e-05) and non-numeric
 # input all fall through to 0.
+# 100% means "spent", so it is never reached by rounding: 99.5–99.99 reads as 99%, not 100%.
 clamp_pct() {
   local v="${1:-0}" frac=""
   _pct_int=0
@@ -101,7 +105,7 @@ clamp_pct() {
   v="${v%%.*}"
   if [[ "$v" =~ ^[0-9]{1,6}$ ]] && [[ "$frac" =~ ^[0-9]*$ ]]; then
     _pct_int=$(( 10#$v ))
-    [[ "$frac" == [5-9]* ]] && _pct_int=$(( _pct_int + 1 ))
+    [[ "$frac" == [5-9]* ]] && (( _pct_int != 99 )) && _pct_int=$(( _pct_int + 1 ))
   fi
   (( _pct_int > 100 )) && _pct_int=100
 }
@@ -263,11 +267,14 @@ fi
 # out, or API-key auth, which has no subscription rate limits at all — falls back to the
 # unsuffixed snapshot, which is also what installs that predate this keying already use.
 # The same lookup also yields the account's email address, shown on row 3 so you can see which
-# login a session is on. CLAUDE_SL_ACCOUNT_LABEL pins/overrides what is displayed.
+# login a session is on. CLAUDE_SL_ACCOUNT_LABEL pins/overrides what is displayed. It also yields
+# the organization uuid, which the usage-credits balance endpoint is addressed by (CLAUDE_SL_ORG
+# pins it).
 account="${CLAUDE_SL_ACCOUNT-}"
 account_label=""
+org="${CLAUDE_SL_ORG-}"
 if [ -z "${CLAUDE_SL_ACCOUNT+set}" ]; then
-  # Record format: "<checked_at>\037<account>\037<email>". The check time lives in the file so its
+  # Record format: "<checked_at>\037<account>\037<email>\037<org>". The check time lives in the file so its
   # age costs a builtin read rather than a stat fork. A file from an older version (bare account)
   # reads as never checked and is refreshed.
   # Sessions started with different CLAUDE_CONFIG_DIRs are different logins running side by side,
@@ -279,24 +286,25 @@ if [ -z "${CLAUDE_SL_ACCOUNT+set}" ]; then
     (( ${#acct_key} > 100 )) && acct_key="${acct_key: -100}"
     acct_cache="${acct_cache}-${acct_key}"
   fi
-  acct_at="" cached_account="" cached_label=""
-  [ -f "$acct_cache" ] && IFS=$'\037' read -r acct_at cached_account cached_label < "$acct_cache" 2>/dev/null
+  acct_at="" cached_account="" cached_label="" cached_org=""
+  [ -f "$acct_cache" ] && IFS=$'\037' read -r acct_at cached_account cached_label cached_org < "$acct_cache" 2>/dev/null
   [[ "$acct_at" =~ ^[0-9]+$ ]] || acct_at=0
   if (( now_ts - acct_at >= 5 )); then
     cc_config="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
     if [ -r "$cc_config" ]; then
       # Indexing a missing/null .oauthAccount yields null in jq, so this stays quiet when logged out.
-      IFS=$'\037' read -r account account_label < <("$jq_bin" -r '
-        .oauthAccount | "\(.accountUuid // .emailAddress // "")\u001f\(.emailAddress // "")"' "$cc_config" 2>/dev/null)
+      IFS=$'\037' read -r account account_label org < <("$jq_bin" -r '
+        .oauthAccount | "\(.accountUuid // .emailAddress // "")\u001f\(.emailAddress // "")\u001f\(.organizationUuid // "")"' "$cc_config" 2>/dev/null)
     fi
     # Reduce to a safe filename component — the uuid already is one, an email address isn't.
     account="${account//[^A-Za-z0-9._-]/_}"
+    org="${org//[^A-Za-z0-9-]/}"
     # Temp files are dot-prefixed so they can never be globbed as an account snapshot below, and
     # named by PID ($$) so concurrent sessions never share one — no mktemp fork needed.
     tmp_acct="${cache_dir}/.claude-sl-account.$$"
-    printf '%s\037%s\037%s' "$now_ts" "$account" "$account_label" > "$tmp_acct" 2>/dev/null && mv "$tmp_acct" "$acct_cache"
+    printf '%s\037%s\037%s\037%s' "$now_ts" "$account" "$account_label" "$org" > "$tmp_acct" 2>/dev/null && mv "$tmp_acct" "$acct_cache"
   else
-    account="$cached_account"; account_label="$cached_label"
+    account="$cached_account"; account_label="$cached_label"; org="$cached_org"
   fi
 fi
 [ -n "${CLAUDE_SL_ACCOUNT_LABEL+set}" ] && account_label="$CLAUDE_SL_ACCOUNT_LABEL"
@@ -456,9 +464,9 @@ usage_file="${cache_dir}/claude-sl-usage"
 # limits ("weekly_scoped" — e.g. a Fable-only allowance that can run out before the all-models
 # one). They trail the record as "<model>=<used%>=<reset>;…", and the one for the model this
 # session is running gets its own gauge on row 2.
-api_5pct="" api_5rst="" api_7pct="" api_7rst="" api_at="" api_scoped=""
+api_5pct="" api_5rst="" api_7pct="" api_7rst="" api_at="" api_scoped="" api_credits=""
 if [ -f "$usage_file" ]; then
-  IFS=$'\037' read -r api_5pct api_5rst api_7pct api_7rst api_at api_scoped < "$usage_file" 2>/dev/null
+  IFS=$'\037' read -r api_5pct api_5rst api_7pct api_7rst api_at api_scoped api_credits < "$usage_file" 2>/dev/null
 fi
 [[ "$api_at" =~ ^[0-9]+$ ]] || api_at=0
 model_limit_name="" model_limit_pct="" model_limit_reset=0
@@ -478,6 +486,74 @@ pick_window "$five_hour_pct" "$five_hour_reset" "$five_hour_at" "$api_5pct" "$ap
 five_hour_pct="$_w_pct"; five_hour_reset="$_w_reset"; five_hour_at="$_w_seen"
 pick_window "$seven_day_pct" "$seven_day_reset" "$seven_day_at" "$api_7pct" "$api_7rst" "$api_at"
 seven_day_pct="$_w_pct"; seven_day_reset="$_w_reset"; seven_day_at="$_w_seen"
+
+# --- Usage credits ---
+# Once a limit is spent, work keeps going on usage credits when the account has them on. Only then
+# is the balance worth a segment: "234.51 credits", the figure claude.ai's settings show (1 credit
+# = 1 USD). A limit counts as spent only at a real 100% — clamp_pct never rounds up to it.
+# What makes it actionable is whether the balance lasts until the spent limit resets and the plan
+# takes over again. The statusline measures how fast the balance falls: the first balance seen
+# after a limit runs out is the anchor ("<fetched_at>\037<balance>" in claude-sl-credits-<account>),
+# and the average spend since then gives the pace. If at that pace the balance runs out before the
+# reset, the segment turns red and says when: "234.51 credits · out in ~6h" — time to top up
+# (/usage-credits), slow down, or move to a cheaper model. With auto-reload on, it never runs out.
+# A top-up (balance rising) or a limit resetting starts the measurement over.
+credits_in_use=0 credits_text="" credits_short="" credits_color="" credits_until=0
+for spent in "$five_hour_pct:$five_hour_reset" "$seven_day_pct:$seven_day_reset" "$model_limit_pct:$model_limit_reset"; do
+  v="${spent%%:*}" r="${spent#*:}"
+  [ -n "$v" ] || continue
+  clamp_pct "$v"
+  if (( _pct_int >= 100 )); then
+    credits_in_use=1
+    [[ "$r" =~ ^[0-9]+$ ]] && (( r > credits_until )) && credits_until="$r"
+  fi
+done
+fmt_credits() {   # $1 = minor units, $2 = decimal places → _credits ("1,234.56"), _credits_short ("1,234")
+  local m="$1" d="$2" whole frac="" grouped=""
+  [[ "$d" =~ ^[0-9]$ ]] || d=2
+  if (( d > 0 )); then
+    while (( ${#m} <= d )); do m="0$m"; done
+    whole="${m:0:${#m}-d}" frac=".${m:${#m}-d}"
+  else
+    whole="$m"
+  fi
+  while (( ${#whole} > 3 )); do grouped=",${whole:${#whole}-3}$grouped"; whole="${whole:0:${#whole}-3}"; done
+  _credits="${whole}${grouped}${frac}" _credits_short="${whole}${grouped}"
+}
+fmt_span() {   # $1 = seconds → _span ("~45m", "~6h", "~3d")
+  local t="$1"
+  if (( t < 3600 )); then _span="~$(( (t + 59) / 60 ))m"
+  elif (( t < 172800 )); then _span="~$(( t / 3600 ))h"
+  else _span="~$(( t / 86400 ))d"; fi
+}
+credits_anchor="${cache_dir}/claude-sl-credits${account:+-$account}"
+cr_bal="" cr_dp=2 cr_cap="" cr_auto=0
+# Strictly this shape, so a record in any other layout can never seed a bogus anchor.
+[[ "$api_credits" =~ ^[0-9]*=[0-9]=[0-9]*=[01]$ ]] && IFS='=' read -r cr_bal cr_dp cr_cap cr_auto <<< "$api_credits"
+if (( credits_in_use )) && [[ "$cr_bal" =~ ^[0-9]+$ ]] && [[ "$api_at" =~ ^[1-9][0-9]*$ ]]; then
+  # The monthly spend limit can stop credits before the balance does.
+  cr_left="$cr_bal" cr_label="credits"
+  if [[ "$cr_cap" =~ ^[0-9]+$ ]] && (( cr_cap < cr_bal )); then cr_left="$cr_cap" cr_label="credits to monthly limit"; fi
+  fmt_credits "$cr_left" "$cr_dp"
+  credits_text="${_credits} ${cr_label}" credits_short="${_credits_short}cr" credits_color="$C_GREEN"
+  (( cr_left == 0 )) && credits_color="$C_RED"
+  anchor_at="" anchor_bal=""
+  [ -f "$credits_anchor" ] && IFS=$'\037' read -r anchor_at anchor_bal < "$credits_anchor" 2>/dev/null
+  if ! [[ "$anchor_at" =~ ^[0-9]+$ && "$anchor_bal" =~ ^[0-9]+$ ]] || (( cr_bal > anchor_bal || anchor_at > api_at )); then
+    printf '%s\037%s' "$api_at" "$cr_bal" > "${credits_anchor}.$$" 2>/dev/null && mv "${credits_anchor}.$$" "$credits_anchor"
+  elif (( cr_auto == 0 && cr_left > 0 && api_at - anchor_at >= 900 && anchor_bal > cr_bal && credits_until > now_ts )); then
+    # Seconds until the balance runs out at the average pace since the anchor (minor units / s).
+    runway=$(( cr_left * (api_at - anchor_at) / (anchor_bal - cr_bal) - (now_ts - api_at) ))
+    (( runway < 0 )) && runway=0
+    if (( now_ts + runway < credits_until )); then
+      fmt_span "$runway"
+      credits_text="${credits_text} · out in ${_span}" credits_short="${credits_short} ${_span}" credits_color="$C_RED"
+    fi
+  fi
+elif (( ! credits_in_use )) && { [ -n "$five_hour_pct" ] || [ -n "$seven_day_pct" ]; } && [ -f "$credits_anchor" ]; then
+  # Only when a window is known and none is spent: a tick with no rate data yet says nothing.
+  rm -f "$credits_anchor"
+fi
 
 # Read the OAuth access token Claude Code is logged in with. Empty when unavailable or expired
 # (Claude Code refreshes an expired token on its next API call; until then there is nothing to do).
@@ -510,7 +586,8 @@ read_oauth_token() {
 }
 
 # Fetch once, in the background. Writes
-# "<5h%>\037<5h reset>\037<7d%>\037<7d reset>\037<fetched_at>\037<per-model limits>"
+# "<5h%>\037<5h reset>\037<7d%>\037<7d reset>\037<fetched_at>\037<per-model limits>\037<credits>"
+# (credits = "<balance>=<decimal places>=<monthly limit left>=<auto-reload>", empty when off)
 # to $usage_file on success, or "<http code>\037<time>" to $usage_file.err on failure.
 fetch_usage_in_background() {
   local lock="${usage_file}.lock"
@@ -544,28 +621,82 @@ fetch_usage_in_background() {
     # only reads "...SSZ", so strip the fraction and normalise the zero offset; any other offset
     # (or a null) yields 0 = "no anchor". Round a fractional instant UP so it matches the header
     # anchor for the same window (59.77s → :00) instead of rendering a minute earlier.
+    # utilization/percent are whole numbers ROUNDED by the server — 99.6% arrives as 100.0, which
+    # read as a spent limit — so the *_precise fields win whenever the response has them.
     parsed=$(printf '%s' "$body" | "$jq_bin" -r '
       def epoch: try (
         capture("^(?<b>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.(?<f>[0-9]+))?(?<z>Z|\\+00:00)$") as $m
         | ($m.b + "Z" | fromdateiso8601) + (if (($m.f // "0") | tonumber) > 0 then 1 else 0 end)
       ) catch 0;
-      [ (.five_hour.utilization // ""), (.five_hour.resets_at | epoch),
-        (.seven_day.utilization // ""), (.seven_day.resets_at | epoch),
+      def pct(o; precise; whole):
+        (try (o | precise) catch null) as $p | (try (o | whole) catch null) as $w
+        | if ($p | type) == "number" then $p elif ($w | type) == "number" then $w else "" end;
+      [ pct(.five_hour; .utilization_precise; .utilization), (.five_hour.resets_at | epoch),
+        pct(.seven_day; .utilization_precise; .utilization), (.seven_day.resets_at | epoch),
         ([ (try .limits[] catch empty)
-           | select(type == "object" and .kind == "weekly_scoped" and (.percent | type) == "number")
+           | select(type == "object" and .kind == "weekly_scoped")
+           | pct(.; .percent_precise; .percent) as $pct
+           | select($pct != "")
            | ((try .scope.model.display_name catch null) // "" | tostring | gsub("[^A-Za-z0-9 .-]"; "")) as $name
            | select($name != "")
-           | "\($name)=\(.percent)=\(.resets_at | epoch)" ] | join(";")) ]
+           | "\($name)=\($pct)=\(.resets_at | epoch)" ] | join(";")),
+        # Usage credits: whether they are on, and how much of the monthly spend limit is left
+        # (in minor units; empty when there is no limit), as "on=<limit left>". Empty when
+        # they are off. The balance itself is not in this response; see prepaid/credits below.
+        # The newer .spend object is read first, the older .extra_usage one as a fallback.
+        ( def num: if type == "number" then floor else null end;
+          (try .spend catch null) as $sp | (try .extra_usage catch null) as $xu
+          | if ($sp | type) == "object" and $sp.enabled == true then
+              (try ($sp.used.amount_minor | num) catch null) as $u | (try ($sp.limit.amount_minor | num) catch null) as $l
+              | "on=\(if $l == null or $u == null then "" else ([$l - $u, 0] | max) end)"
+            elif ($xu | type) == "object" and $xu.is_enabled == true then
+              ($xu.used_credits | num) as $u | ($xu.monthly_limit | num) as $l
+              | "on=\(if $l == null or $u == null then "" else ([$l - $u, 0] | max) end)"
+            else "" end ) ]
       | map(tostring) | join("\u001f")' 2>/dev/null)
     local fetched_at; fetched_at=${EPOCHSECONDS:-$(date +%s)}
     # Either window may be null — an account can have a weekly limit and no 5-hour window at all —
     # so the answer is good when at least one of them carries a number.
-    local got_5pct got_5rst got_7pct got_7rst got_scoped
-    IFS=$'\037' read -r got_5pct got_5rst got_7pct got_7rst got_scoped <<< "$parsed"
+    local got_5pct got_5rst got_7pct got_7rst got_scoped got_credits
+    IFS=$'\037' read -r got_5pct got_5rst got_7pct got_7rst got_scoped got_credits <<< "$parsed"
     if { [ "$code" = "200" ] || [ "$code" = "000" ]; } && { [[ "$got_5pct" =~ ^[0-9] ]] || [[ "$got_7pct" =~ ^[0-9] ]]; }; then
+      # With usage credits on, also ask for the balance: what the claude.ai settings page shows
+      # as "235.67 credits" (1 credit = 1 USD). It lives at an org-scoped endpoint, the one
+      # Claude Code's /usage-credits view reads. Stored as
+      # "<balance>=<decimal places>=<monthly limit left>=<auto-reload 1/0>", minor units; the
+      # balance is empty when it couldn't be fetched.
+      if [[ "$got_credits" == on=* ]]; then
+        local cap_left="${got_credits#on=}" credits_url="${CLAUDE_SL_CREDITS_URL-}" bal_parsed=""
+        [ -z "$credits_url" ] && [ -n "$org" ] && \
+          credits_url="https://api.anthropic.com/api/oauth/organizations/${org}/prepaid/credits"
+        if [ -n "$credits_url" ]; then
+          resp=$(curl -sS -m 10 -w $'\n%{http_code}' \
+            -H "Authorization: Bearer ${_token}" \
+            -H "anthropic-beta: oauth-2025-04-20" \
+            -H "User-Agent: claude-code/${cc_version}" \
+            -H "Accept: application/json" "$credits_url" 2>/dev/null)
+          code="${resp##*$'\n'}"; body="${resp%$'\n'*}"
+          if [ "$code" = "200" ] || [ "$code" = "000" ]; then
+            bal_parsed=$(printf '%s' "$body" | "$jq_bin" -r '
+              def num: if type == "number" then floor else null end;
+              ((try .balance.credits.amount_minor catch null) | num) as $c
+              | (if $c != null then [$c, ((try .balance.credits.exponent catch null) | num) // 2]
+                 else [((try .amount catch null) | num), 2] end) as $b
+              | if $b[0] == null then ""
+                else "\($b[0])=\($b[1])=\(if (try .auto_reload_settings catch null) != null then 1 else 0 end)" end' 2>/dev/null)
+          fi
+        fi
+        local bal="" bal_dp=2 bal_auto=0
+        [[ "$bal_parsed" =~ ^([0-9]+)=([0-9])=([01])$ ]] && \
+          bal="${BASH_REMATCH[1]}" bal_dp="${BASH_REMATCH[2]}" bal_auto="${BASH_REMATCH[3]}"
+        [[ "$cap_left" =~ ^[0-9]*$ ]] || cap_left=""
+        got_credits="${bal}=${bal_dp}=${cap_left}=${bal_auto}"
+      else
+        got_credits=""
+      fi
       local tmp="${cache_dir}/.claude-sl-usage.$$"
-      printf '%s\037%s\037%s\037%s\037%s\037%s' "$got_5pct" "$got_5rst" "$got_7pct" "$got_7rst" \
-        "$fetched_at" "$got_scoped" > "$tmp" 2>/dev/null && mv "$tmp" "$usage_file"
+      printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$got_5pct" "$got_5rst" "$got_7pct" "$got_7rst" \
+        "$fetched_at" "$got_scoped" "$got_credits" > "$tmp" 2>/dev/null && mv "$tmp" "$usage_file"
       rm -f "${usage_file}.err"
     else
       printf '%s\037%s' "${code:-000}" "$fetched_at" > "${usage_file}.err" 2>/dev/null
@@ -592,6 +723,11 @@ if (( usage_ttl > 0 )) && [ -n "$account" ] && [ -n "$cc_version" ]; then
   if [ -n "$api_scoped" ]; then
     scoped_ttl=$(( usage_ttl > 300 ? usage_ttl : 300 ))
     (( now_ts - api_at >= scoped_ttl )) && scoped_due=1
+  fi
+  # Likewise the credit balance while a spent limit is being paid for with usage credits: every
+  # 5 minutes, which is also the resolution of the burn-rate measurement.
+  if [ -n "$api_credits" ] && (( credits_in_use )); then
+    (( now_ts - api_at >= (usage_ttl > 300 ? usage_ttl : 300) )) && scoped_due=1
   fi
   if { (( now_ts - newest_at >= usage_ttl )) || (( scoped_due )); } && (( now_ts - err_at >= backoff )); then
     fetch_usage_in_background
@@ -829,11 +965,33 @@ if [ -z "${CLAUDE_SL_INSTALLED_VERSION+set}" ] && [ -n "$cc_version" ]; then
   fi
 fi
 
-# Determine if an update is available (installed version differs from running version)
+# An update is pending only when the installed version is NEWER than the running one. "Differs"
+# isn't enough: a session can run ahead of the symlink (the updater rolled it back, or a newer
+# build was launched directly), and showing an older version with ↑ advertises a downgrade.
+# It also has to be the same install: Claude Desktop and the IDE extensions run their own bundled
+# Claude Code (CLAUDE_CODE_ENTRYPOINT=claude-desktop, claude-vscode, …), which restarting never
+# moves to ~/.local/bin/claude's version, so only CLI sessions (or an unset entrypoint, on versions
+# that predate it) compare against it.
+version_newer() {   # $1 > $2, numerically per dot-separated field; any pre-release suffix ignored
+  local IFS=. i x y
+  local -a a b
+  read -r -a a <<< "${1%%[-+ ]*}"
+  read -r -a b <<< "${2%%[-+ ]*}"
+  for (( i = 0; i < ${#a[@]} || i < ${#b[@]}; i++ )); do
+    x="${a[i]:-0}" y="${b[i]:-0}"
+    [[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]] || return 1
+    (( 10#$x > 10#$y )) && return 0
+    (( 10#$x < 10#$y )) && return 1
+  done
+  return 1
+}
 update_available=""
-if [ -n "$installed_version" ] && [ -n "$cc_version" ] && [ "$installed_version" != "$cc_version" ]; then
-  update_available="1"
-fi
+case "${CLAUDE_CODE_ENTRYPOINT:-cli}" in
+  cli)
+    if [ -n "$installed_version" ] && [ -n "$cc_version" ] && version_newer "$installed_version" "$cc_version"; then
+      update_available="1"
+    fi ;;
+esac
 
 # --- Session messaging name ---
 # Claude Code sessions message each other by a short name ("loretta-76", "<repo>-d4"), not by the
@@ -1044,7 +1202,16 @@ build_usage_row() {
     usage_row+=("$_rate_segment")
   fi
 
-  # Pending update: shown only when the installed Claude Code differs from the one running, as the
+  # Usage credits being spent, right after the limit that ran out.
+  if [ -n "$credits_text" ]; then
+    if (( compact_labels )); then
+      usage_row+=("${credits_color}${credits_short}${C_RESET}")
+    else
+      usage_row+=("${credits_color}${credits_text}${C_RESET}")
+    fi
+  fi
+
+  # Pending update: shown only when the installed Claude Code is newer than the one running, as the
   # version a restart will bring ("v2.1.297 ↑"). The running version is hidden — it only matters
   # when it's out of date. ↑ rather than ↻, which already means "resets at" on this row. It ends the
   # row, as the least-needed item.
