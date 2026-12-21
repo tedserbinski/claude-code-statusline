@@ -112,7 +112,7 @@ All progress bars use the same 10-cell braille-block display and color threshold
 
 ### Prerequisites
 
-- Bash 4.2+ recommended (macOS ships with 3.2 — `brew install bash` for the builtin fast paths; the script works on 3.2 too, starting a few extra `date` processes). Runs on macOS and Linux: platform-specific commands (`stat`, `date -r`, the Keychain) are either avoided or have a fallback.
+- Bash 4.2+ recommended (macOS ships with 3.2 — `brew install bash` for the builtin fast paths; the script works on 3.2 too, starting a few extra `date` processes). Installing it isn't enough on its own: the `statusLine` command has to start that bash — see [Install](#install). Runs on macOS and Linux: platform-specific commands (`stat`, `date -r`, the Keychain) are either avoided or have a fallback.
 - `jq` installed — on your `PATH`, or in `/usr/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` or `~/.nix-profile/bin` (searched as well, since Claude Code launched from an IDE or the Dock may get a minimal `PATH`). `CLAUDE_SL_JQ` pins a specific binary.
 - [Claude Code](https://claude.com/claude-code) installed
 - A font with braille block glyphs (`⣿` `⣀`) — included in most modern monospaced fonts; confirmed working in Ghostty, iTerm2, WezTerm, Alacritty
@@ -137,17 +137,25 @@ Add (or edit) the `statusLine` block in `~/.claude/settings.json`:
 }
 ```
 
+**On macOS, name the newer bash by its full path.** A bare `bash` is looked up on the `PATH` Claude Code was started with, and Claude Code launched from the Dock or an IDE may get a minimal one that only finds the stock `/bin/bash` 3.2 — even with Homebrew's bash installed. After `brew install bash`, use:
+
+```json
+    "command": "/opt/homebrew/bin/bash ~/claude-statusline/statusline-command.sh"
+```
+
+That's the path on Apple silicon; on an Intel Mac it's `/usr/local/bin/bash` (`echo "$(brew --prefix)/bin/bash"` prints yours). On Linux, `bash` is already 4.2 or newer and the bare command is fine.
+
 Restart Claude Code (or open a new session) and the statusline should appear at the bottom of the terminal.
 
 ### Testing
 
-A test suite covering 105 checks (full payloads, boundary values, missing fields, model-name shortening, braille bars, absolute reset times, percentage clamping, cross-session rate sync, boosted/reset limits, the usage endpoint (fixture-fed, non-blocking, backoff), per-account rate isolation, the weekly window, worktree labelling, lines-since-fork with a stale local `main`, instant refresh on branch switch, stacked branches under every parent convention (including the creation reflog, in a linked worktree, and after merging `main`), rapid redraws, performance, and portability: comma-decimal and no-am/pm locales, wrong-shaped payloads, a missing or shimmed `jq`, npm/Homebrew installs, very deep paths, side-by-side `CLAUDE_CONFIG_DIR` profiles, shared or unusable temp dirs, the identity row, and fitting to wide, medium and phone widths, an account with no 5-hour window, and the per-model weekly limit) is included:
+A test suite covering 123 checks (full payloads, boundary values, missing fields, model-name shortening, braille bars, absolute reset times, percentage clamping, cross-session rate sync, boosted/reset limits, the usage endpoint (fixture-fed, non-blocking, backoff), per-account rate isolation, the weekly window, worktree labelling, lines-since-fork with a stale local `main`, instant refresh on branch switch, stacked branches under every parent convention (including the creation reflog, in a linked worktree, and after merging `main`), rapid redraws, performance, and portability: comma-decimal and no-am/pm locales, wrong-shaped payloads, a missing or shimmed `jq`, npm/Homebrew installs, very deep paths, side-by-side `CLAUDE_CONFIG_DIR` profiles, shared or unusable temp dirs, the identity row, and fitting to wide, medium and phone widths, an account with no 5-hour window, and the per-model weekly limit) is included:
 
 ```sh
 bash ~/claude-statusline/test-statusline.sh
 ```
 
-Expected output ends with `All 105 tests passed ✓` (103 where no comma-decimal locale such as `de_DE.UTF-8` is installed — those two checks are skipped). It passes under both bash 5 and stock macOS bash 3.2 (`/bin/bash test-statusline.sh`). If any test fails, the output line count or stderr leakage is almost always the cause — see the "Troubleshooting" section below.
+Expected output ends with `All 123 tests passed ✓` (121 where no comma-decimal locale such as `de_DE.UTF-8` is installed — those two checks are skipped). It passes under both bash 5 and stock macOS bash 3.2 (`/bin/bash test-statusline.sh`). If any test fails, the output line count or stderr leakage is almost always the cause — see the "Troubleshooting" section below.
 
 ## Customization
 
