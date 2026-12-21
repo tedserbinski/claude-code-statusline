@@ -54,7 +54,7 @@ run_test() {
 
   # Capture stdout and stderr separately
   local stdout exit_code
-  stdout=$(echo "$json" | bash "$SCRIPT" 2>"$TMPFILE")
+  stdout=$(echo "$json" | "$BASH" "$SCRIPT" 2>"$TMPFILE")
   exit_code=$?
   local stderr
   stderr=$(cat "$TMPFILE" 2>/dev/null)
@@ -72,7 +72,7 @@ run_test() {
   if [ "$line_count" -gt 3 ]; then
     errors="${errors}\n    LINE COUNT: $((line_count + 1)) rows (expected ≤ 4)"
   fi
-  if [ "$(echo "$json" | bash "$SCRIPT" 2>/dev/null | tail -c 1 | od -An -c | tr -d ' ')" = '\n' ]; then
+  if [ "$(echo "$json" | "$BASH" "$SCRIPT" 2>/dev/null | tail -c 1 | od -An -c | tr -d ' ')" = '\n' ]; then
     errors="${errors}\n    TRAILING NEWLINE: present"
   fi
 
@@ -251,7 +251,7 @@ run_test "Reset: 5h shows clock time" "{
   \"rate_limits\":{\"five_hour\":{\"used_percentage\":40,\"resets_at\":${RESET_SOON}}}
 }"
 rm -f "$RATE_CACHE"
-out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":40,\"resets_at\":${RESET_SOON}}}}" | bash "$SCRIPT" 2>/dev/null)
+out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":40,\"resets_at\":${RESET_SOON}}}}" | "$BASH" "$SCRIPT" 2>/dev/null)
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qE '↻[0-9]{1,2}:[0-9]{2}(am|pm)' && ! echo "$out" | grep -qE '↻[A-Z][a-z][a-z] +[0-9]'; then
   PASS=$((PASS + 1))
@@ -263,7 +263,7 @@ fi
 
 # --- Scenario 17b: No pacing glyphs, even at high usage ---
 rm -f "$RATE_CACHE"
-out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":95,\"resets_at\":${RESET_SOON}}}}" | bash "$SCRIPT" 2>/dev/null)
+out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":95,\"resets_at\":${RESET_SOON}}}}" | "$BASH" "$SCRIPT" 2>/dev/null)
 TOTAL=$((TOTAL + 1))
 if ! echo "$out" | grep -qE '⚠|⇡|⇣'; then
   PASS=$((PASS + 1))
@@ -278,7 +278,7 @@ fi
 # window had already reset; it must render as a fresh window instead.
 RESET_PAST=$(($(date +%s) - 100))
 rm -f "$RATE_CACHE"
-out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":101,\"resets_at\":${RESET_PAST}}}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":101,\"resets_at\":${RESET_PAST}}}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 0%' && ! echo "$out" | grep -qF '↻' && ! echo "$out" | grep -qF '101'; then
   PASS=$((PASS + 1))
@@ -291,7 +291,7 @@ fi
 # --- Scenario 17e: Far-future reset (beyond the window) is hidden ---
 RESET_FAR=$(($(date +%s) + 100000))   # ~27h, well beyond the 5h window
 rm -f "$RATE_CACHE"
-out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":40,\"resets_at\":${RESET_FAR}}}}" | bash "$SCRIPT" 2>/dev/null)
+out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":40,\"resets_at\":${RESET_FAR}}}}" | "$BASH" "$SCRIPT" 2>/dev/null)
 TOTAL=$((TOTAL + 1))
 if ! echo "$out" | grep -qF '↻'; then
   PASS=$((PASS + 1))
@@ -306,7 +306,7 @@ fi
 # never render.
 rm -f "$RATE_CACHE"
 RESET_LIVE=$(($(date +%s) + 7200))
-out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"context_window\":{\"used_percentage\":100.6},\"rate_limits\":{\"five_hour\":{\"used_percentage\":105,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"context_window\":{\"used_percentage\":100.6},\"rate_limits\":{\"five_hour\":{\"used_percentage\":105,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⛁ 100%' && echo "$out" | grep -qF '⏱ 100%' && ! echo "$out" | grep -qE '10[15]%'; then
   PASS=$((PASS + 1))
@@ -320,8 +320,8 @@ fi
 # A fresh session (or fresh login) has no rate_limits until its first API response; it must show
 # the last-known live window from the shared snapshot instead of "⏱ --".
 rm -f "$RATE_CACHE"
-echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" >/dev/null 2>&1   # session A publishes
-out=$(echo '{"model":{"display_name":"x"}}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')  # session B, no rate data yet
+echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" >/dev/null 2>&1   # session A publishes
+out=$(echo '{"model":{"display_name":"x"}}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')  # session B, no rate data yet
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 63%' && ! echo "$out" | grep -qF '⏱ --'; then
   PASS=$((PASS + 1))
@@ -335,8 +335,8 @@ fi
 # An idle session still reporting an expired window (pegged over 100%) must pick up the live
 # window another session published — usage AND reset time re-sync.
 rm -f "$RATE_CACHE"
-echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":55,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" >/dev/null 2>&1   # fresh session publishes
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":101,\"resets_at\":${RESET_PAST}}}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":55,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" >/dev/null 2>&1   # fresh session publishes
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":101,\"resets_at\":${RESET_PAST}}}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 55%' && echo "$out" | grep -qF '↻' && ! echo "$out" | grep -qF '101'; then
   PASS=$((PASS + 1))
@@ -353,8 +353,8 @@ fi
 # window at 100% until it expired, while /usage showed 1%. A session whose numbers changed since
 # its last tick has a fresh API response, and that response is the truth.
 rm -f "$RATE_CACHE" "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*
-echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-1\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":70,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":100,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" >/dev/null 2>&1
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-1\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":30,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":1,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-1\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":70,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":100,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" >/dev/null 2>&1
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-1\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":30,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":1,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 30%' && echo "$out" | grep -qF '⧖ 1%' && ! echo "$out" | grep -qF '100%'; then
   PASS=$((PASS + 1))
@@ -371,8 +371,8 @@ fi
 # from the fresh publish by more than the one-second clock this suite runs inside.
 rm -f "$RATE_CACHE" "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*
 printf 'acct-a\03730\037%s\037\0370\037%s' "$RESET_LIVE" "$(($(date +%s) - 600))" > "$CLAUDE_SL_CACHE_DIR/claude-sl-seen-sess-idle"
-echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-2\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":70,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" >/dev/null 2>&1   # fresh session publishes
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-idle\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":30,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-2\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":70,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" >/dev/null 2>&1   # fresh session publishes
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-idle\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":30,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 70%' && grep -qF '70' "$RATE_CACHE"; then
   PASS=$((PASS + 1))
@@ -385,7 +385,7 @@ fi
 # --- Scenario 17e5c: A snapshot from an older script version (no fetch times) never pins ---
 rm -f "$RATE_CACHE" "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*
 printf '100\037%s\037100\037%s' "$RESET_LIVE" "$RESET_LIVE" > "$RATE_CACHE"   # four-field legacy file
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-3\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":5,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":2,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-3\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":5,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":2,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 5%' && echo "$out" | grep -qF '⧖ 2%'; then
   PASS=$((PASS + 1))
@@ -403,7 +403,7 @@ rm -f "$RATE_CACHE"
 RESET_WK_LIVE=$(($(date +%s) + 1 * 86400))
 RESET_WK_STALE=$(($(date +%s) + 4 * 86400))
 printf '34\037%s\03753\037%s' "$RESET_LIVE" "$RESET_WK_STALE" > "$RATE_CACHE"   # poisoned weekly snapshot
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":36,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":94,\"resets_at\":${RESET_WK_LIVE}}}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":36,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":94,\"resets_at\":${RESET_WK_LIVE}}}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⧖ 94%' && ! echo "$out" | grep -qF '53'; then
   PASS=$((PASS + 1))
@@ -417,8 +417,8 @@ fi
 # Rate limits are per account. After /login to another account, its first (data-less) ticks must
 # show "⏱ --", not the account you just left.
 rm -f "$RATE_CACHE" "$RATE_CACHE_B"
-echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" >/dev/null 2>&1   # account A publishes
-out=$(echo '{"model":{"display_name":"x"}}' | CLAUDE_SL_ACCOUNT=acct-b bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" >/dev/null 2>&1   # account A publishes
+out=$(echo '{"model":{"display_name":"x"}}' | CLAUDE_SL_ACCOUNT=acct-b "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ --' && ! echo "$out" | grep -qF '63'; then
   PASS=$((PASS + 1))
@@ -430,7 +430,7 @@ fi
 
 # --- Scenario 17e8: Switching back restores that account's own last-known window ---
 # The whole point of keying by account: account A's snapshot survived the trip through B.
-out=$(echo '{"model":{"display_name":"x"}}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo '{"model":{"display_name":"x"}}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 63%'; then
   PASS=$((PASS + 1))
@@ -445,7 +445,7 @@ fi
 # you switched accounts keeps reporting the OLD account's numbers — same used%, same resets_at —
 # until its next API call. That payload must neither render nor be published as the new account's.
 rm -f "$RATE_CACHE_B"
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | CLAUDE_SL_ACCOUNT=acct-b bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | CLAUDE_SL_ACCOUNT=acct-b "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ --' && [ ! -f "$RATE_CACHE_B" ]; then
   PASS=$((PASS + 1))
@@ -459,7 +459,7 @@ fi
 # The carry-over guard keys on the exact reset second; an equal percentage alone must not suppress
 # the new account's genuinely fresh window.
 rm -f "$RATE_CACHE_B"
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":$((RESET_LIVE + 37))}}}" | CLAUDE_SL_ACCOUNT=acct-b bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":$((RESET_LIVE + 37))}}}" | CLAUDE_SL_ACCOUNT=acct-b "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 63%' && echo "$out" | grep -qF '↻' && [ -f "$RATE_CACHE_B" ]; then
   PASS=$((PASS + 1))
@@ -474,9 +474,9 @@ fi
 # to 65% while the idle session still replays 63%, so nothing matches any more. The per-session
 # record still knows those 63% were fetched under account A, so they must still be dropped.
 rm -f "$RATE_CACHE" "$RATE_CACHE_B" "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*
-echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-old\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" >/dev/null 2>&1   # sess-old fetches under A
-echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-new\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":65,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" >/dev/null 2>&1   # A moves on to 65%
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-old\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | CLAUDE_SL_ACCOUNT=acct-b bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')   # sess-old replays under B
+echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-old\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" >/dev/null 2>&1   # sess-old fetches under A
+echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-new\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":65,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" >/dev/null 2>&1   # A moves on to 65%
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-old\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":63,\"resets_at\":${RESET_LIVE}}}}" | CLAUDE_SL_ACCOUNT=acct-b "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')   # sess-old replays under B
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ --' && [ ! -f "$RATE_CACHE_B" ]; then
   PASS=$((PASS + 1))
@@ -489,8 +489,8 @@ fi
 # --- Scenario 17e12: The same session's FIRST new response under the new account is trusted ---
 # Once sess-old actually makes a call as account B its numbers change, and from then on they are
 # B's: rendered, published to B's snapshot, and the record re-homed so later replays stay B's.
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-old\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":12,\"resets_at\":$((RESET_LIVE + 900))}}}" | CLAUDE_SL_ACCOUNT=acct-b bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
-out2=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-old\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":12,\"resets_at\":$((RESET_LIVE + 900))}}}" | CLAUDE_SL_ACCOUNT=acct-b bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')   # replay, now as B
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-old\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":12,\"resets_at\":$((RESET_LIVE + 900))}}}" | CLAUDE_SL_ACCOUNT=acct-b "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out2=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-old\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":12,\"resets_at\":$((RESET_LIVE + 900))}}}" | CLAUDE_SL_ACCOUNT=acct-b "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')   # replay, now as B
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 12%' && echo "$out2" | grep -qF '⏱ 12%' && grep -qF '12' "$RATE_CACHE_B" \
    && grep -qF 'acct-b' "$CLAUDE_SL_CACHE_DIR/claude-sl-seen-sess-old"; then
@@ -502,7 +502,7 @@ else
 fi
 
 # --- Scenario 17e13: Account A's snapshot was not poisoned by any of the above ---
-out=$(echo '{"model":{"display_name":"x"}}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo '{"model":{"display_name":"x"}}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 65%'; then
   PASS=$((PASS + 1))
@@ -519,7 +519,7 @@ rm -f "$RATE_CACHE" "$USAGE_CACHE" "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*
 NOW=$(date +%s)
 printf '90\037%s\037100\037%s\037%s\037%s' "$RESET_LIVE" "$RESET_LIVE" "$((NOW - 900))" "$((NOW - 900))" > "$RATE_CACHE"   # idle sessions, 15 min old
 printf '9\037%s\0371\037%s\037%s' "$RESET_LIVE" "$RESET_LIVE" "$((NOW - 60))" > "$USAGE_CACHE"                            # endpoint, 1 min old
-out=$(echo '{"model":{"display_name":"x"}}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo '{"model":{"display_name":"x"}}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 9%' && echo "$out" | grep -qF '⧖ 1%' && ! echo "$out" | grep -qF '100%'; then
   PASS=$((PASS + 1))
@@ -532,7 +532,7 @@ fi
 # --- Scenario 17e15: A fresher header response beats an older endpoint result ---
 rm -f "$RATE_CACHE" "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*
 printf '50\037%s\03740\037%s\037%s' "$RESET_LIVE" "$RESET_LIVE" "$((NOW - 300))" > "$USAGE_CACHE"   # endpoint, 5 min old
-out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-hdr\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":20,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":2,\"resets_at\":${RESET_LIVE}}}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo "{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-hdr\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":20,\"resets_at\":${RESET_LIVE}},\"seven_day\":{\"used_percentage\":2,\"resets_at\":${RESET_LIVE}}}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ 20%' && echo "$out" | grep -qF '⧖ 2%'; then
   PASS=$((PASS + 1))
@@ -552,10 +552,10 @@ FIXTURE="$CLAUDE_SL_CACHE_DIR/usage-fixture.json"
 ISO_RESET=$(date -u -r "$RESET_LIVE" '+%Y-%m-%dT%H:%M:%S.774567+00:00')
 printf '{"five_hour":{"utilization":14.0,"resets_at":"%s"},"seven_day":{"utilization":3.0,"resets_at":"%s"},"extra_usage":{"utilization":null}}' "$ISO_RESET" "$ISO_RESET" > "$FIXTURE"
 start_ms=$(python3 -c 'import time;print(int(time.time()*1000))' 2>/dev/null || echo 0)
-out=$(echo '{"model":{"display_name":"x"},"version":"9.9.9","session_id":"sess-fetch"}' | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$FIXTURE" bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo '{"model":{"display_name":"x"},"version":"9.9.9","session_id":"sess-fetch"}' | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$FIXTURE" "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 end_ms=$(python3 -c 'import time;print(int(time.time()*1000))' 2>/dev/null || echo 0)
 for _ in $(seq 1 40); do [ -f "$USAGE_CACHE" ] && break; sleep 0.1; done
-out2=$(echo '{"model":{"display_name":"x"},"version":"9.9.9","session_id":"sess-fetch"}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out2=$(echo '{"model":{"display_name":"x"},"version":"9.9.9","session_id":"sess-fetch"}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 IFS=$'\037' read -r _ fx_5rst _ _ _ < "$USAGE_CACHE" 2>/dev/null
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⏱ --' && [ -f "$USAGE_CACHE" ] && echo "$out2" | grep -qF '⏱ 14%' && echo "$out2" | grep -qF '⧖ 3%' \
@@ -569,10 +569,10 @@ fi
 
 # --- Scenario 17e17: A failed fetch backs off instead of hammering the endpoint ---
 rm -f "$RATE_CACHE" "$USAGE_CACHE" "$USAGE_CACHE.err" "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*
-echo '{"model":{"display_name":"x"},"version":"9.9.9","session_id":"sess-fail"}' | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$CLAUDE_SL_CACHE_DIR/missing.json" bash "$SCRIPT" >/dev/null 2>&1
+echo '{"model":{"display_name":"x"},"version":"9.9.9","session_id":"sess-fail"}' | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$CLAUDE_SL_CACHE_DIR/missing.json" "$BASH" "$SCRIPT" >/dev/null 2>&1
 for _ in $(seq 1 40); do [ -f "$USAGE_CACHE.err" ] && break; sleep 0.1; done
 err_before=$(cat "$USAGE_CACHE.err" 2>/dev/null)
-echo '{"model":{"display_name":"x"},"version":"9.9.9","session_id":"sess-fail"}' | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$FIXTURE" bash "$SCRIPT" >/dev/null 2>&1   # would succeed, but must not run
+echo '{"model":{"display_name":"x"},"version":"9.9.9","session_id":"sess-fail"}' | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$FIXTURE" "$BASH" "$SCRIPT" >/dev/null 2>&1   # would succeed, but must not run
 sleep 0.5
 TOTAL=$((TOTAL + 1))
 if [ -n "$err_before" ] && [ "$(cat "$USAGE_CACHE.err" 2>/dev/null)" = "$err_before" ] && [ ! -f "$USAGE_CACHE" ] && [ ! -d "$USAGE_CACHE.lock" ]; then
@@ -589,8 +589,8 @@ REPO_A=$(mktemp -d)
 REPO_B=$(mktemp -d)
 (cd "$REPO_A" && git init -q -b branch-alpha 2>/dev/null && git commit --allow-empty -q -m "init" 2>/dev/null)
 (cd "$REPO_B" && git init -q -b branch-beta  2>/dev/null && git commit --allow-empty -q -m "init" 2>/dev/null)
-out_a=$(echo "{\"workspace\":{\"current_dir\":\"$REPO_A\"},\"model\":{\"display_name\":\"Claude Opus 4.6\"}}" | bash "$SCRIPT" 2>/dev/null)
-out_b=$(echo "{\"workspace\":{\"current_dir\":\"$REPO_B\"},\"model\":{\"display_name\":\"Claude Opus 4.6\"}}" | bash "$SCRIPT" 2>/dev/null)
+out_a=$(echo "{\"workspace\":{\"current_dir\":\"$REPO_A\"},\"model\":{\"display_name\":\"Claude Opus 4.6\"}}" | "$BASH" "$SCRIPT" 2>/dev/null)
+out_b=$(echo "{\"workspace\":{\"current_dir\":\"$REPO_B\"},\"model\":{\"display_name\":\"Claude Opus 4.6\"}}" | "$BASH" "$SCRIPT" 2>/dev/null)
 TOTAL=$((TOTAL + 1))
 if echo "$out_a" | grep -qF 'branch-alpha' && echo "$out_b" | grep -qF 'branch-beta' && ! echo "$out_b" | grep -qF 'branch-alpha'; then
   PASS=$((PASS + 1))
@@ -608,9 +608,9 @@ mkdir -p "$WT_MAIN"
 (git -C "$WT_MAIN" init -q -b main && git -C "$WT_MAIN" commit --allow-empty -q -m init) 2>/dev/null
 git -C "$WT_MAIN" worktree add -q "$WT_BASE/repo-wt" -b wt-branch >/dev/null 2>&1
 git -C "$WT_MAIN" worktree add -q "$WT_MAIN/.claude/worktrees/feat-wt" -b feat-branch >/dev/null 2>&1
-out_main=$(echo "{\"workspace\":{\"current_dir\":\"$WT_MAIN\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
-out_wt=$(echo "{\"workspace\":{\"current_dir\":\"$WT_BASE/repo-wt\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
-out_cwt=$(echo "{\"workspace\":{\"current_dir\":\"$WT_MAIN/.claude/worktrees/feat-wt\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_main=$(echo "{\"workspace\":{\"current_dir\":\"$WT_MAIN\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_wt=$(echo "{\"workspace\":{\"current_dir\":\"$WT_BASE/repo-wt\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_cwt=$(echo "{\"workspace\":{\"current_dir\":\"$WT_MAIN/.claude/worktrees/feat-wt\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 # Icon-agnostic. A sibling worktree's folder already ends in its name, so "repo-wt" appears once
 # (no repeated "↳ repo-wt" label) next to its branch. A .claude/worktrees/ checkout collapses to
@@ -640,7 +640,7 @@ mkdir -p "$WT2_MAIN"
 # it under .git/worktrees/ as something like "-" rather than the directory's real name.
 git -C "$WT2_MAIN" worktree add -q "$WT2_BASE/.#" -b odd-branch >/dev/null 2>&1
 wt2_id=$(git -C "$WT2_BASE/.#" rev-parse --absolute-git-dir 2>/dev/null | sed 's#.*/##')
-out_wt2=$(echo "{\"workspace\":{\"current_dir\":\"$WT2_BASE/.#\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_wt2=$(echo "{\"workspace\":{\"current_dir\":\"$WT2_BASE/.#\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 # The bare internal id (e.g. "-") must NOT appear as the standalone "↳ <id>" label; the branch must.
 if echo "$out_wt2" | grep -qF 'odd-branch' && ! echo "$out_wt2" | grep -qF "↳ ${wt2_id} "; then
@@ -667,8 +667,8 @@ CACHE_REPO=$(mktemp -d)
   printf 'a\nb\nc\nd\ne\n' > f.txt           # +2 uncommitted changes → non-empty +N/-N
 ) 2>/dev/null
 in_json="{\"workspace\":{\"current_dir\":\"$CACHE_REPO\"},\"model\":{\"display_name\":\"x\"}}"
-echo "$in_json" | bash "$SCRIPT" >/dev/null 2>&1   # 1st: populates cache
-out_cached=$(echo "$in_json" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')  # 2nd: cache hit
+echo "$in_json" | "$BASH" "$SCRIPT" >/dev/null 2>&1   # 1st: populates cache
+out_cached=$(echo "$in_json" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')  # 2nd: cache hit
 TOTAL=$((TOTAL + 1))
 if echo "$out_cached" | grep -qF '+2' && ! echo "$out_cached" | grep -qE '↳ [0-9]'; then
   PASS=$((PASS + 1))
@@ -698,7 +698,7 @@ LR_BASE=$(mktemp -d)
 # base.txt vs fork: added B-CHANGED,d,e,f,g = +5, removed b = -1. untracked.txt, .gitignore and
 # ignored.txt are all untracked and therefore NOT counted. Total = +5 / -1.
 rm -f "${TMPDIR:-/tmp}/claude-sl-git${LR_BASE//\//_}" 2>/dev/null
-out_lr=$(echo "{\"workspace\":{\"current_dir\":\"$LR_BASE\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_lr=$(echo "{\"workspace\":{\"current_dir\":\"$LR_BASE\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out_lr" | grep -qF '+5/-1'; then
   PASS=$((PASS + 1))
@@ -732,7 +732,7 @@ UP_CLONE=$(mktemp -d)
   git fetch -q origin && git merge -q --no-edit origin/main                 # clean tree afterwards
 ) >/dev/null 2>&1
 rm -f "${TMPDIR:-/tmp}/claude-sl-git${UP_CLONE//\//_}" 2>/dev/null
-out_up=$(echo "{\"workspace\":{\"current_dir\":\"$UP_CLONE\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_up=$(echo "{\"workspace\":{\"current_dir\":\"$UP_CLONE\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out_up" | grep -qF '+1/-0'; then
   PASS=$((PASS + 1))
@@ -758,9 +758,9 @@ SW_BASE=$(mktemp -d)
 ) >/dev/null 2>&1
 rm -f "${TMPDIR:-/tmp}/claude-sl-git${SW_BASE//\//_}" 2>/dev/null
 sw_json="{\"workspace\":{\"current_dir\":\"$SW_BASE\"},\"model\":{\"display_name\":\"x\"}}"
-out_sw_big=$(echo "$sw_json" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_sw_big=$(echo "$sw_json" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 git -C "$SW_BASE" checkout -q small >/dev/null 2>&1
-out_sw_small=$(echo "$sw_json" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_sw_small=$(echo "$sw_json" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out_sw_big" | grep -qF '+50/-0' && echo "$out_sw_small" | grep -qF '+1/-0' && echo "$out_sw_small" | grep -qF 'small'; then
   PASS=$((PASS + 1))
@@ -791,7 +791,7 @@ stack_check() {  # $1 = label, $2 = expected, $3... = setup commands run inside 
     for cmd in "$@"; do eval "$cmd"; done
   ) >/dev/null 2>&1
   rm -f "${TMPDIR:-/tmp}/claude-sl-git${base//\//_}" 2>/dev/null
-  out=$(echo "{\"workspace\":{\"current_dir\":\"$base\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+  out=$(echo "{\"workspace\":{\"current_dir\":\"$base\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
   TOTAL=$((TOTAL + 1))
   if echo "$out" | grep -qF "$want"; then
     PASS=$((PASS + 1))
@@ -833,7 +833,7 @@ WT_MAIN=$(mktemp -d); WT_DIR="$(mktemp -d)/wt"
   cd "$WT_DIR" && printf 'a\nmine\n' > f.txt && git commit -qam child
 ) >/dev/null 2>&1
 rm -f "${TMPDIR:-/tmp}/claude-sl-git${WT_DIR//\//_}" 2>/dev/null
-out_wt=$(echo "{\"workspace\":{\"current_dir\":\"$WT_DIR\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_wt=$(echo "{\"workspace\":{\"current_dir\":\"$WT_DIR\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out_wt" | grep -qF '+1/-0'; then
   PASS=$((PASS + 1))
@@ -852,7 +852,7 @@ CL_BASE=$(mktemp -d)
   printf 'a\nb\n' > f.txt && git add . && git commit -qm init
 ) >/dev/null 2>&1
 rm -f "${TMPDIR:-/tmp}/claude-sl-git${CL_BASE//\//_}" 2>/dev/null
-out_cl=$(echo "{\"workspace\":{\"current_dir\":\"$CL_BASE\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out_cl=$(echo "{\"workspace\":{\"current_dir\":\"$CL_BASE\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if ! echo "$out_cl" | grep -qE '\+[0-9]+/-[0-9]+'; then
   PASS=$((PASS + 1))
@@ -864,7 +864,7 @@ fi
 rm -rf "$CL_BASE"
 
 # --- Scenario 17c: Bar renders fill + empty glyphs (currently braille ⡇/⡀) ---
-out=$(echo '{"model":{"display_name":"Claude Opus 4.7"},"context_window":{"used_percentage":40}}' | bash "$SCRIPT" 2>/dev/null)
+out=$(echo '{"model":{"display_name":"Claude Opus 4.7"},"context_window":{"used_percentage":40}}' | "$BASH" "$SCRIPT" 2>/dev/null)
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⣿' && echo "$out" | grep -qF '⣀'; then
   PASS=$((PASS + 1))
@@ -876,7 +876,7 @@ fi
 
 # --- Scenario 17g: % renders to the LEFT of the bar ---
 # Layout #2: "glyph %used bar". Verify "40% ⣿" ordering (digits then a filled cell).
-out=$(echo '{"model":{"display_name":"Claude Opus 4.7"},"context_window":{"used_percentage":40}}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo '{"model":{"display_name":"Claude Opus 4.7"},"context_window":{"used_percentage":40}}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qE '40% ⣿'; then
   PASS=$((PASS + 1))
@@ -887,7 +887,7 @@ else
 fi
 
 # --- Scenario 17h: Model name shortening (strip "Claude", compact "(1M context)") ---
-out=$(echo '{"model":{"display_name":"Claude Opus 4.7 (1M context)"}}' | bash "$SCRIPT" 2>/dev/null)
+out=$(echo '{"model":{"display_name":"Claude Opus 4.7 (1M context)"}}' | "$BASH" "$SCRIPT" 2>/dev/null)
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF 'Opus 4.7 1M' && ! echo "$out" | grep -qF 'context'; then
   PASS=$((PASS + 1))
@@ -904,7 +904,7 @@ run_test "Weekly window renders (⧖ + dated reset)" "{
   \"rate_limits\":{\"five_hour\":{\"used_percentage\":40},\"seven_day\":{\"used_percentage\":38,\"resets_at\":${RESET_7D}}}
 }"
 rm -f "$RATE_CACHE"
-out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":40},\"seven_day\":{\"used_percentage\":38,\"resets_at\":${RESET_7D}}}}" | bash "$SCRIPT" 2>/dev/null)
+out=$(echo "{\"model\":{\"display_name\":\"Claude Opus 4.7\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":40},\"seven_day\":{\"used_percentage\":38,\"resets_at\":${RESET_7D}}}}" | "$BASH" "$SCRIPT" 2>/dev/null)
 TOTAL=$((TOTAL + 1))
 if echo "$out" | grep -qF '⧖' && echo "$out" | grep -qE '↻[A-Z][a-z][a-z] +[0-9]'; then
   PASS=$((PASS + 1))
@@ -920,7 +920,7 @@ run_test "Weekly absent (⧖ skipped)" '{
   "rate_limits":{"five_hour":{"used_percentage":40}}
 }'
 rm -f "$RATE_CACHE"
-out=$(echo '{"model":{"display_name":"Claude Opus 4.7"},"rate_limits":{"five_hour":{"used_percentage":40}}}' | bash "$SCRIPT" 2>/dev/null)
+out=$(echo '{"model":{"display_name":"Claude Opus 4.7"},"rate_limits":{"five_hour":{"used_percentage":40}}}' | "$BASH" "$SCRIPT" 2>/dev/null)
 TOTAL=$((TOTAL + 1))
 if ! echo "$out" | grep -qF '⧖'; then
   PASS=$((PASS + 1))
@@ -932,7 +932,7 @@ fi
 
 # --- Scenario 16b: Two-row layout — model + location on top, gauges + reference below ---
 TOTAL=$((TOTAL + 1))
-out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 5.5"},"session_id":"abc12345-xxxx","effort":"medium","output_style":"Learning","context_window":{"used_percentage":10},"rate_limits":{"five_hour":{"used_percentage":15}},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 5.5"},"session_id":"abc12345-xxxx","effort":"medium","output_style":"Learning","context_window":{"used_percentage":10},"rate_limits":{"five_hour":{"used_percentage":15}},"version":"2.1.0"}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 row1=$(printf '%s\n' "$out" | sed -n 1p)
 row2=$(printf '%s\n' "$out" | sed -n 2p)
 row3=$(printf '%s\n' "$out" | sed -n 3p)
@@ -949,7 +949,7 @@ fi
 
 # --- Scenario 16b2: Pending update shows the version a restart brings, not the running one ---
 TOTAL=$((TOTAL + 1))
-out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | CLAUDE_SL_INSTALLED_VERSION="2.1.5" bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | CLAUDE_SL_INSTALLED_VERSION="2.1.5" "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 if [[ "$out" == *" · v2.1.5 ↑"$'\n'"⌂ "* ]] && [[ "$out" != *"2.1.0"* ]]; then
   PASS=$((PASS + 1))
   printf "  \033[32m✓\033[0m Update pending: shows v2.1.5 ↑, hides the running 2.1.0\n"
@@ -963,8 +963,8 @@ fi
 # use to message this one. A named session must show it too (it used to hide the id entirely).
 TOTAL=$((TOTAL + 1))
 printf '{\n  "pid": 4242,\n  "sessionId": "abc12345-def6",\n  "name": "repo-d4",\n  "nameSource": "derived"\n}\n' > "$CLAUDE_SL_SESSIONS_DIR/4242.json"
-out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"},"session_id":"abc12345-def6","session_name":"renamed"}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
-other=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"},"session_id":"ffff0000-1111"}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"},"session_id":"abc12345-def6","session_name":"renamed"}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+other=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"},"session_id":"ffff0000-1111"}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 rm -f "$CLAUDE_SL_SESSIONS_DIR/4242.json"
 if [[ "${out%$'\n' }" == *" · @repo-d4" ]] && [[ "${other%$'\n' }" == *" · #ffff0000" ]]; then
   PASS=$((PASS + 1))
@@ -976,7 +976,7 @@ fi
 
 # --- Scenario 16d: Full directory names are kept (only $HOME collapses to ~) ---
 TOTAL=$((TOTAL + 1))
-out=$(echo "{\"workspace\":{\"current_dir\":\"$HOME/Projects/Github/my-repo\"},\"model\":{\"display_name\":\"x\"}}" | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo "{\"workspace\":{\"current_dir\":\"$HOME/Projects/Github/my-repo\"},\"model\":{\"display_name\":\"x\"}}" | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 if [[ "$out" == "~/Projects/Github/my-repo"$'\n'"◆ x · "* ]]; then
   PASS=$((PASS + 1))
   printf "  \033[32m✓\033[0m Path shown in full: ~/Projects/Github/my-repo\n"
@@ -987,8 +987,8 @@ fi
 
 # --- Scenario 16e: Fast mode joins effort beside the model; the PR is left to Claude Code's footer ---
 TOTAL=$((TOTAL + 1))
-out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 5.5"},"effort":{"level":"high"},"fast_mode":true,"pr":{"number":42,"url":"https://x/42","review_state":"APPROVED"}}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
-plain=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 5.5"},"fast_mode":false}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 5.5"},"effort":{"level":"high"},"fast_mode":true,"pr":{"number":42,"url":"https://x/42","review_state":"APPROVED"}}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+plain=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 5.5"},"fast_mode":false}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 if [[ "$out" == "/tmp"$'\n'"◆ Opus 5.5 high fast · ⛁"* ]] && [[ "$out" != *"42"* ]] && [[ "$plain" == "/tmp"$'\n'"◆ Opus 5.5 · ⛁"* ]]; then
   PASS=$((PASS + 1))
   printf "  \033[32m✓\033[0m Fast mode beside effort; PR not duplicated (Claude Code links it)\n"
@@ -999,8 +999,8 @@ fi
 
 # --- Scenario 16e2: Spacer row after row 2, and CLAUDE_SL_SPACER=0 removes it ---
 TOTAL=$((TOTAL + 1))
-sp_on=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"}}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
-sp_off=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"}}' | CLAUDE_SL_SPACER=0 bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+sp_on=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"}}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+sp_off=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"}}' | CLAUDE_SL_SPACER=0 "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 if [ "$(printf '%s\n' "$sp_on" | sed -n 4p)" = " " ] && [ "$(printf '%s' "$sp_on" | wc -l | tr -d ' ')" = 3 ] \
    && [ "$(printf '%s' "$sp_off" | wc -l | tr -d ' ')" = 2 ]; then
   PASS=$((PASS + 1))
@@ -1014,9 +1014,9 @@ fi
 TOTAL=$((TOTAL + 1))
 rm -f "$RATE_CACHE" "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*
 idle_json="{\"model\":{\"display_name\":\"x\"},\"session_id\":\"sess-idle-w\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":20,\"resets_at\":$(( $(date +%s) + 3600 ))}}}"
-echo "$idle_json" | bash "$SCRIPT" >/dev/null 2>&1
+echo "$idle_json" | "$BASH" "$SCRIPT" >/dev/null 2>&1
 touch -t 200001010000 "$RATE_CACHE"
-echo "$idle_json" | bash "$SCRIPT" >/dev/null 2>&1
+echo "$idle_json" | "$BASH" "$SCRIPT" >/dev/null 2>&1
 touch -t 200001010001 "$TMPFILE.ref"
 if [ -f "$RATE_CACHE" ] && [ "$TMPFILE.ref" -nt "$RATE_CACHE" ]; then
   PASS=$((PASS + 1))
@@ -1034,7 +1034,7 @@ acct_rec="$CLAUDE_SL_CACHE_DIR/claude-sl-account-${acct_dir//[^A-Za-z0-9._-]/_}"
 printf '{"oauthAccount":{"accountUuid":"acct-new","emailAddress":"new@example.com","organizationUuid":"org-1"}}' > "$acct_dir/.claude.json"
 printf 'acct-old' > "$acct_rec"
 echo "{\"model\":{\"display_name\":\"x\"},\"rate_limits\":{\"five_hour\":{\"used_percentage\":33,\"resets_at\":$(( $(date +%s) + 3600 ))}}}" \
-  | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$acct_dir" bash "$SCRIPT" >/dev/null 2>&1
+  | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$acct_dir" "$BASH" "$SCRIPT" >/dev/null 2>&1
 acct_line=$(tr '\037' ' ' < "$acct_rec")
 if [[ "$acct_line" =~ ^[0-9]+\ acct-new\ new@example\.com\ org-1$ ]] && [ -f "$CLAUDE_SL_CACHE_DIR/claude-sl-rate-acct-new" ]; then
   PASS=$((PASS + 1))
@@ -1050,7 +1050,7 @@ TOTAL=$((TOTAL + 1))
 prune_dir=$(mktemp -d)
 touch -t 202001010000 "$prune_dir/claude-sl-seen-dead" "$prune_dir/.claude-sl-rate.999" "$prune_dir/unrelated-file"
 touch "$prune_dir/claude-sl-seen-live"
-echo '{"model":{"display_name":"x"}}' | CLAUDE_SL_CACHE_DIR="$prune_dir" bash "$SCRIPT" >/dev/null 2>&1
+echo '{"model":{"display_name":"x"}}' | CLAUDE_SL_CACHE_DIR="$prune_dir" "$BASH" "$SCRIPT" >/dev/null 2>&1
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$prune_dir/claude-sl-seen-dead" ] || break; sleep 0.1; done
 if ! [ -e "$prune_dir/claude-sl-seen-dead" ] && ! [ -e "$prune_dir/.claude-sl-rate.999" ] \
    && [ -e "$prune_dir/claude-sl-seen-live" ] && [ -e "$prune_dir/unrelated-file" ]; then
@@ -1065,7 +1065,7 @@ rm -rf "$prune_dir"
 # --- Scenario 16i: Backslashes in content are printed literally, never as escapes ---
 # A folder named "bs\cut" used to cut the whole statusline off at the \c (printf %b on content).
 TOTAL=$((TOTAL + 1))
-out=$(printf '%s' '{"workspace":{"current_dir":"/tmp/bs\\cut/x\\n"},"model":{"display_name":"Claude Opus 5.5"},"output_style":"a\\tb","context_window":{"used_percentage":10}}' | bash "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+out=$(printf '%s' '{"workspace":{"current_dir":"/tmp/bs\\cut/x\\n"},"model":{"display_name":"Claude Opus 5.5"},"output_style":"a\\tb","context_window":{"used_percentage":10}}' | "$BASH" "$SCRIPT" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
 if [[ "$out" == '/tmp/bs\cut/x\n'$'\n''◆ Opus 5.5 ☰a\tb · ⛁ 10% '* ]]; then
   PASS=$((PASS + 1))
   printf "  \033[32m✓\033[0m Backslashes in paths and names render literally\n"
@@ -1092,7 +1092,7 @@ fresh_rate() { rm -f "$RATE_CACHE" "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*; }
 comma_locale=$(locale -a 2>/dev/null | grep -E -m1 '^(de_DE|fr_FR|es_ES|it_IT)\.(UTF-8|utf8)$')
 if [ -n "$comma_locale" ]; then
   fresh_rate
-  out=$(echo "$port_json" | LC_ALL="$comma_locale" bash "$SCRIPT" 2>"$TMPFILE")
+  out=$(echo "$port_json" | LC_ALL="$comma_locale" "$BASH" "$SCRIPT" 2>"$TMPFILE")
   if [[ "$out" == *"⛁ 43%"* ]] && [[ "$out" == *"⏱ 8%"* ]] && [ ! -s "$TMPFILE" ]; then r=ok; else r=no; fi
   check "Comma-decimal locale ($comma_locale) rounds 42.6 → 43%, no stderr" "$r" "$(cat "$TMPFILE") / $out"
   # P2: that locale has no am/pm, so the reset must be a 24-hour time, not a bare 12-hour one
@@ -1107,28 +1107,28 @@ strip() { sed 's/\x1b\[[0-9;]*m//g'; }
 # P3: rounding is exact at the edges, and 100% is only ever shown for a limit that is really spent:
 # 99.5–99.99 must not round up to a "100%" (and a full bar) while there is still room left.
 fresh_rate
-out=$(echo '{"context_window":{"used_percentage":99.5},"rate_limits":{"five_hour":{"used_percentage":0.4},"seven_day":{"used_percentage":99.97}}}' | bash "$SCRIPT" 2>/dev/null | strip)
+out=$(echo '{"context_window":{"used_percentage":99.5},"rate_limits":{"five_hour":{"used_percentage":0.4},"seven_day":{"used_percentage":99.97}}}' | "$BASH" "$SCRIPT" 2>/dev/null | strip)
 if [[ "$out" == *"⛁ 99% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣀"* ]] && [[ "$out" == *"⏱ 0%"* ]] && [[ "$out" == *"⧖ 99% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣀"* ]]; then r=ok; else r=no; fi
 check "Rounding: 99.5/99.97 → 99% with one empty cell, 0.4 → 0%" "$r" "$out"
 fresh_rate
-out=$(echo '{"context_window":{"used_percentage":96},"rate_limits":{"seven_day":{"used_percentage":100.4}}}' | bash "$SCRIPT" 2>/dev/null | strip)
+out=$(echo '{"context_window":{"used_percentage":96},"rate_limits":{"seven_day":{"used_percentage":100.4}}}' | "$BASH" "$SCRIPT" 2>/dev/null | strip)
 if [[ "$out" == *"⛁ 96% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣀"* ]] && [[ "$out" == *"⧖ 100% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿"* ]]; then r=ok; else r=no; fi
 check "Bar is full only at 100%: 96% keeps a cell empty, 100.4 → 100% full" "$r" "$out"
 
 # P4: fields of the wrong type are skipped one by one — the rest still renders, nothing on stderr
 fresh_rate
-out=$(echo '{"model":"Opus","workspace":"nope","cwd":"/tmp","rate_limits":"n/a","effort":["x"],"output_style":7,"context_window":{"used_percentage":"12"},"session_id":"shape-1"}' | bash "$SCRIPT" 2>"$TMPFILE")
+out=$(echo '{"model":"Opus","workspace":"nope","cwd":"/tmp","rate_limits":"n/a","effort":["x"],"output_style":7,"context_window":{"used_percentage":"12"},"session_id":"shape-1"}' | "$BASH" "$SCRIPT" 2>"$TMPFILE")
 if [[ "$out" == *"/tmp"* ]] && [[ "$out" == *"⛁ --"* ]] && [[ "$out" == *"#shape-1"* ]] && [ ! -s "$TMPFILE" ]; then r=ok; else r=no; fi
 check "Wrong-shaped fields are skipped individually, no stderr" "$r" "$(cat "$TMPFILE") / $out"
 
 # P5: input that isn't JSON at all still yields a quiet two-row statusline
 fresh_rate
-out=$(echo 'not json' | bash "$SCRIPT" 2>"$TMPFILE")
+out=$(echo 'not json' | "$BASH" "$SCRIPT" 2>"$TMPFILE")
 if [[ "$out" == *"⛁ --"* ]] && [ ! -s "$TMPFILE" ]; then r=ok; else r=no; fi
 check "Non-JSON input renders placeholders, no stderr" "$r" "$(cat "$TMPFILE") / $out"
 
 # P6: no jq → say so instead of rendering empty gauges
-out=$(echo "$port_json" | CLAUDE_SL_JQ=/nonexistent/jq bash "$SCRIPT" 2>"$TMPFILE")
+out=$(echo "$port_json" | CLAUDE_SL_JQ=/nonexistent/jq "$BASH" "$SCRIPT" 2>"$TMPFILE")
 if [[ "$out" == *"jq not found"* ]] && [ ! -s "$TMPFILE" ]; then r=ok; else r=no; fi
 check "Missing jq is reported on the statusline" "$r" "$out"
 
@@ -1137,7 +1137,7 @@ shim_root=$(mktemp -d); mkdir -p "$shim_root/shims"
 printf '#!/bin/sh\ntouch "%s/shim-ran"\nexec "%s" "$@"\n' "$shim_root" "$(command -v jq)" > "$shim_root/shims/jq"
 chmod +x "$shim_root/shims/jq"
 fresh_rate
-out=$(echo "$port_json" | PATH="$shim_root/shims:$PATH" bash "$SCRIPT" 2>/dev/null)
+out=$(echo "$port_json" | PATH="$shim_root/shims:$PATH" "$BASH" "$SCRIPT" 2>/dev/null)
 real_jq=""
 for d in /usr/bin /opt/homebrew/bin /usr/local/bin; do [ -x "$d/jq" ] && real_jq="$d/jq"; done
 if [[ "$out" == *"⛁ 43%"* ]] && { [ -z "$real_jq" ] || [ ! -e "$shim_root/shim-ran" ]; }; then r=ok; else r=no; fi
@@ -1158,20 +1158,20 @@ printf '#!/bin/sh\n' > "$fake_bin/lib/claude-code/cli.js"; printf '#!/bin/sh\n' 
 chmod +x "$fake_bin/lib/claude-code/cli.js" "$fake_bin/versions/2.1.9"
 ln -s "../lib/claude-code/cli.js" "$fake_bin/bin/claude"
 fresh_rate
-out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION PATH="$fake_bin/bin:$PATH" bash "$SCRIPT" 2>/dev/null)
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION PATH="$fake_bin/bin:$PATH" "$BASH" "$SCRIPT" 2>/dev/null)
 if [[ "$out" != *"↑"* ]]; then r=ok; else r=no; fi
 check "Non-versioned claude symlink (npm/Homebrew) shows no update marker" "$r" "$out"
 rm -f "$fake_bin/bin/claude"; ln -s "$fake_bin/versions/2.1.9" "$fake_bin/bin/claude"
-out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION PATH="$fake_bin/bin:$PATH" bash "$SCRIPT" 2>/dev/null)
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION PATH="$fake_bin/bin:$PATH" "$BASH" "$SCRIPT" 2>/dev/null)
 if [[ "$out" == *"v2.1.9 ↑"* ]]; then r=ok; else r=no; fi
 check "Versioned claude symlink still shows the pending update" "$r" "$out"
-out=$(echo '{"model":{"display_name":"x"},"version":"2.1.10"}' | env -u CLAUDE_SL_INSTALLED_VERSION PATH="$fake_bin/bin:$PATH" bash "$SCRIPT" 2>/dev/null)
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.10"}' | env -u CLAUDE_SL_INSTALLED_VERSION PATH="$fake_bin/bin:$PATH" "$BASH" "$SCRIPT" 2>/dev/null)
 if [[ "$out" != *"↑"* ]]; then r=ok; else r=no; fi
 check "Running ahead of the installed version (2.1.10 vs 2.1.9) shows no update marker" "$r" "$out"
-out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION CLAUDE_CODE_ENTRYPOINT=claude-desktop PATH="$fake_bin/bin:$PATH" bash "$SCRIPT" 2>/dev/null)
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION CLAUDE_CODE_ENTRYPOINT=claude-desktop PATH="$fake_bin/bin:$PATH" "$BASH" "$SCRIPT" 2>/dev/null)
 if [[ "$out" != *"↑"* ]]; then r=ok; else r=no; fi
 check "Claude Desktop's bundled Claude Code is not offered the CLI's version" "$r" "$out"
-out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION -u CLAUDE_CODE_ENTRYPOINT PATH="$fake_bin/bin:$PATH" bash "$SCRIPT" 2>/dev/null)
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | env -u CLAUDE_SL_INSTALLED_VERSION -u CLAUDE_CODE_ENTRYPOINT PATH="$fake_bin/bin:$PATH" "$BASH" "$SCRIPT" 2>/dev/null)
 if [[ "$out" == *"v2.1.9 ↑"* ]]; then r=ok; else r=no; fi
 check "No entrypoint (older Claude Code) still counts as the CLI" "$r" "$out"
 rm -rf "$fake_bin"
@@ -1181,12 +1181,12 @@ deep_root=$(mktemp -d); deep="$deep_root"
 for i in 1 2 3 4 5 6 7 8; do deep="$deep/$(printf 'segment-%02d-%030d' "$i" 0)"; done
 mkdir -p "$deep"
 rm -f "$CLAUDE_SL_CACHE_DIR"/claude-sl-git*
-echo "{\"workspace\":{\"current_dir\":\"$deep\"}}" | bash "$SCRIPT" >/dev/null 2>&1
+echo "{\"workspace\":{\"current_dir\":\"$deep\"}}" | "$BASH" "$SCRIPT" >/dev/null 2>&1
 deep_caches=$(find "$CLAUDE_SL_CACHE_DIR" -maxdepth 1 -name 'claude-sl-git*' | wc -l | tr -d ' ')
 check "Deep path (${#deep} chars) still writes its git cache" "$([ "$deep_caches" = 1 ] && echo ok)" "found $deep_caches cache files"
 # ...and two deep paths that differ only at the start don't share one
 deep2="${deep/segment-01/segment-91}"; mkdir -p "$deep2"
-echo "{\"workspace\":{\"current_dir\":\"$deep2\"}}" | bash "$SCRIPT" >/dev/null 2>&1
+echo "{\"workspace\":{\"current_dir\":\"$deep2\"}}" | "$BASH" "$SCRIPT" >/dev/null 2>&1
 deep_caches=$(find "$CLAUDE_SL_CACHE_DIR" -maxdepth 1 -name 'claude-sl-git*' | wc -l | tr -d ' ')
 check "Deep paths with the same tail get separate git caches" "$([ "$deep_caches" = 2 ] && echo ok)" "found $deep_caches cache files"
 rm -rf "$deep_root" "$CLAUDE_SL_CACHE_DIR"/claude-sl-git*
@@ -1196,9 +1196,9 @@ prof_a=$(mktemp -d); prof_b=$(mktemp -d)
 printf '{"oauthAccount":{"accountUuid":"acct-pa"}}' > "$prof_a/.claude.json"
 printf '{"oauthAccount":{"accountUuid":"acct-pb"}}' > "$prof_b/.claude.json"
 echo "{\"session_id\":\"prof-a\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":11,\"resets_at\":$((port_now + 3600))}}}" \
-  | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$prof_a" bash "$SCRIPT" >/dev/null 2>&1
+  | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$prof_a" "$BASH" "$SCRIPT" >/dev/null 2>&1
 echo "{\"session_id\":\"prof-b\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":77,\"resets_at\":$((port_now + 7200))}}}" \
-  | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$prof_b" bash "$SCRIPT" >/dev/null 2>&1
+  | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$prof_b" "$BASH" "$SCRIPT" >/dev/null 2>&1
 pa=$(cut -d$'\037' -f1 "$CLAUDE_SL_CACHE_DIR/claude-sl-rate-acct-pa" 2>/dev/null)
 pb=$(cut -d$'\037' -f1 "$CLAUDE_SL_CACHE_DIR/claude-sl-rate-acct-pb" 2>/dev/null)
 check "Side-by-side CLAUDE_CONFIG_DIR profiles keep separate accounts" "$([ "$pa" = 11 ] && [ "$pb" = 77 ] && echo ok)" "a=$pa b=$pb"
@@ -1209,7 +1209,7 @@ check "Side-by-side CLAUDE_CONFIG_DIR profiles keep separate accounts" "$([ "$pa
 rm -f "$CLAUDE_SL_CACHE_DIR"/claude-sl-usage-acct-pa* "$CLAUDE_SL_CACHE_DIR/claude-sl-rate-acct-pa"
 echo '{"session_id":"prof-a2","version":"2.1.0"}' \
   | env -u CLAUDE_SL_ACCOUNT -u CLAUDE_SL_USAGE_TOKEN CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_URL="file:///nonexistent" \
-    CLAUDE_CONFIG_DIR="$prof_a" bash "$SCRIPT" >/dev/null 2>&1
+    CLAUDE_CONFIG_DIR="$prof_a" "$BASH" "$SCRIPT" >/dev/null 2>&1
 for i in $(seq 1 100); do [ -f "$CLAUDE_SL_CACHE_DIR/claude-sl-usage-acct-pa.err" ] && break; sleep 0.1; done
 marker=$(cut -d$'\037' -f1 "$CLAUDE_SL_CACHE_DIR/claude-sl-usage-acct-pa.err" 2>/dev/null)
 check "No token for this profile → short backoff marker, default profile's token untouched" "$([ "$marker" = notoken ] && echo ok)" "marker=$marker"
@@ -1220,23 +1220,23 @@ rm -rf "$prof_a" "$prof_b" "$CLAUDE_SL_CACHE_DIR"/claude-sl-account-* "$CLAUDE_S
 id_dir=$(mktemp -d)
 printf '{"oauthAccount":{"accountUuid":"acct-id","emailAddress":"dev@example.com"}}' > "$id_dir/.claude.json"
 out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"x"},"session_id":"id123456-zz"}' \
-  | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$id_dir" bash "$SCRIPT" 2>/dev/null | strip)
+  | env -u CLAUDE_SL_ACCOUNT CLAUDE_CONFIG_DIR="$id_dir" "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "Row 3: computer · account email · session" "$([ "$(printf '%s\n' "$out" | sed -n 3p)" = "⌂ test-host · dev@example.com · #id123456" ] && echo ok)" "$out"
 # ...served from the 5s account cache on the next tick, with the default host being the short hostname
 out=$(echo '{"workspace":{"current_dir":"/tmp"},"session_id":"id123456-zz"}' \
-  | env -u CLAUDE_SL_ACCOUNT -u CLAUDE_SL_HOST CLAUDE_CONFIG_DIR="$id_dir" HOSTNAME="box-7.corp.example.com" bash "$SCRIPT" 2>/dev/null | strip)
+  | env -u CLAUDE_SL_ACCOUNT -u CLAUDE_SL_HOST CLAUDE_CONFIG_DIR="$id_dir" HOSTNAME="box-7.corp.example.com" "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "Row 3: cached account, hostname trimmed to its first label" "$([ "$(printf '%s\n' "$out" | sed -n 3p)" = "⌂ box-7 · dev@example.com · #id123456" ] && echo ok)" "$out"
 # macOS: the LocalHostName (System Settings' name) wins over a network-assigned hostname, which
 # a router can hand out with dots in it ("teds.mac.studio.lan" used to show as "teds").
 out=$(echo '{"workspace":{"current_dir":"/tmp"},"session_id":"id123456-zz"}' \
-  | env -u CLAUDE_SL_ACCOUNT -u CLAUDE_SL_HOST CLAUDE_SL_LOCAL_HOSTNAME="Teds-Mac-Studio" CLAUDE_CONFIG_DIR="$id_dir" HOSTNAME="teds.mac.studio.lan" bash "$SCRIPT" 2>/dev/null | strip)
+  | env -u CLAUDE_SL_ACCOUNT -u CLAUDE_SL_HOST CLAUDE_SL_LOCAL_HOSTNAME="Teds-Mac-Studio" CLAUDE_CONFIG_DIR="$id_dir" HOSTNAME="teds.mac.studio.lan" "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "Row 3: macOS LocalHostName beats a dotted network hostname" "$([ "$(printf '%s\n' "$out" | sed -n 3p)" = "⌂ Teds-Mac-Studio · dev@example.com · #id123456" ] && echo ok)" "$out"
 # ...and the real lookup is cached: a second tick reads the cache file instead of running scutil.
 if [[ "$OSTYPE" == darwin* ]]; then
   rm -f "$CLAUDE_SL_CACHE_DIR/claude-sl-host"
-  out=$(echo '{"workspace":{"current_dir":"/tmp"}}' | env -u CLAUDE_SL_HOST -u CLAUDE_SL_LOCAL_HOSTNAME HOSTNAME="x.y" bash "$SCRIPT" 2>/dev/null | strip)
+  out=$(echo '{"workspace":{"current_dir":"/tmp"}}' | env -u CLAUDE_SL_HOST -u CLAUDE_SL_LOCAL_HOSTNAME HOSTNAME="x.y" "$BASH" "$SCRIPT" 2>/dev/null | strip)
   printf '%s\037cached-name' "$(date +%s)" > "$CLAUDE_SL_CACHE_DIR/claude-sl-host"
-  out2=$(echo '{"workspace":{"current_dir":"/tmp"}}' | env -u CLAUDE_SL_HOST -u CLAUDE_SL_LOCAL_HOSTNAME HOSTNAME="x.y" bash "$SCRIPT" 2>/dev/null | strip)
+  out2=$(echo '{"workspace":{"current_dir":"/tmp"}}' | env -u CLAUDE_SL_HOST -u CLAUDE_SL_LOCAL_HOSTNAME HOSTNAME="x.y" "$BASH" "$SCRIPT" 2>/dev/null | strip)
   real=$(scutil --get LocalHostName 2>/dev/null)
   check "Row 3: macOS LocalHostName is looked up once, then served from its cache" \
     "$([[ "$out" == *"⌂ ${real:-x}"* ]] && [[ "$out2" == *"⌂ cached-name"* ]] && echo ok)" "$out // $out2"
@@ -1244,14 +1244,14 @@ if [[ "$OSTYPE" == darwin* ]]; then
 fi
 # CLAUDE_SL_IDENTITY=0 hides computer and account; the session stays; with nothing left the row is dropped
 out=$(echo '{"workspace":{"current_dir":"/tmp"},"session_id":"id123456-zz"}' \
-  | env -u CLAUDE_SL_ACCOUNT CLAUDE_SL_IDENTITY=0 CLAUDE_CONFIG_DIR="$id_dir" bash "$SCRIPT" 2>/dev/null | strip)
-bare=$(echo '{"workspace":{"current_dir":"/tmp"}}' | CLAUDE_SL_IDENTITY=0 bash "$SCRIPT" 2>/dev/null | strip)
+  | env -u CLAUDE_SL_ACCOUNT CLAUDE_SL_IDENTITY=0 CLAUDE_CONFIG_DIR="$id_dir" "$BASH" "$SCRIPT" 2>/dev/null | strip)
+bare=$(echo '{"workspace":{"current_dir":"/tmp"}}' | CLAUDE_SL_IDENTITY=0 "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "CLAUDE_SL_IDENTITY=0 hides computer and account" "$([ "$(printf '%s\n' "$out" | sed -n 3p)" = "#id123456" ] && [ "$(printf '%s' "$bare" | wc -l | tr -d ' ')" = 2 ] && echo ok)" "$out // $bare"
 rm -rf "$id_dir" "$CLAUDE_SL_CACHE_DIR"/claude-sl-account-* "$CLAUDE_SL_CACHE_DIR"/claude-sl-seen-*
 
 # P14: rows are fitted to the terminal width (Claude Code exports COLUMNS)
 w_json="{\"workspace\":{\"current_dir\":\"$HOME/Projects/Github/clients/some-long-repository-name\"},\"model\":{\"display_name\":\"Claude Opus 5.5\"},\"effort\":\"high\",\"session_id\":\"wide1234-zz\",\"version\":\"2.1.0\",\"context_window\":{\"used_percentage\":43},\"rate_limits\":{\"five_hour\":{\"used_percentage\":33,\"resets_at\":$((port_now + 3600))},\"seven_day\":{\"used_percentage\":12,\"resets_at\":$((port_now + 400000))}}}"
-render_w() { fresh_rate; echo "$w_json" | env "$@" CLAUDE_SL_ACCOUNT_LABEL="dev@example.com" CLAUDE_SL_INSTALLED_VERSION="2.1.9" bash "$SCRIPT" 2>/dev/null | strip; }
+render_w() { fresh_rate; echo "$w_json" | env "$@" CLAUDE_SL_ACCOUNT_LABEL="dev@example.com" CLAUDE_SL_INSTALLED_VERSION="2.1.9" "$BASH" "$SCRIPT" 2>/dev/null | strip; }
 widest() { local l m=0; while IFS= read -r l; do (( ${#l} > m )) && m=${#l}; done <<< "$1"; echo "$m"; }
 wide=$(render_w COLUMNS=200); none=$(render_w)
 check "Wide terminal: three rows with full bars, same as with no COLUMNS" \
@@ -1275,11 +1275,11 @@ nofive=$(mktemp)
 printf '{"five_hour":null,"seven_day":{"utilization":81.0,"resets_at":"%s"}}' \
   "$(date -u -r "$((port_now + 400000))" '+%Y-%m-%dT%H:%M:%S.034514+00:00' 2>/dev/null || date -u -d "@$((port_now + 400000))" '+%Y-%m-%dT%H:%M:%S.034514+00:00')" > "$nofive"
 echo '{"model":{"display_name":"x"},"version":"2.1.0"}' \
-  | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$nofive" bash "$SCRIPT" >/dev/null 2>&1
+  | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$nofive" "$BASH" "$SCRIPT" >/dev/null 2>&1
 for i in $(seq 1 50); do [ -f "$USAGE_CACHE" ] || [ -f "$USAGE_CACHE.err" ] && break; sleep 0.1; done
 got=$(tr '\037' ' ' < "$USAGE_CACHE" 2>/dev/null)
 check "Usage answer with a null 5-hour window is accepted, not treated as a failure" "$([[ "$got" == " 0 81.0 "* ]] && [ ! -f "$USAGE_CACHE.err" ] && echo ok)" "cache='$got' err=$(cat "$USAGE_CACHE.err" 2>/dev/null)"
-out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
+out=$(echo '{"model":{"display_name":"x"},"version":"2.1.0"}' | "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "Weekly known, no 5-hour window: the ⏱ segment is left out (no misleading --)" "$([[ "$out" == *"⧖ 81% "* ]] && [[ "$out" != *"⏱"* ]] && echo ok)" "$out"
 rm -f "$nofive" "$USAGE_CACHE" "$USAGE_CACHE.err"
 
@@ -1290,18 +1290,18 @@ iso() { date -u -r "$1" '+%Y-%m-%dT%H:%M:%S.034514+00:00' 2>/dev/null || date -u
 printf '{"five_hour":null,"seven_day":{"utilization":81.0,"resets_at":"%s"},"limits":[{"kind":"weekly_all","percent":81,"resets_at":"%s"},{"kind":"weekly_scoped","percent":89,"resets_at":"%s","scope":{"model":{"id":null,"display_name":"Fable"}},"is_active":true}]}' \
   "$(iso $((port_now + 400000)))" "$(iso $((port_now + 400000)))" "$(iso $((port_now + 400000)))" > "$scoped_fx"
 echo '{"model":{"display_name":"Claude Fable 5.2"},"version":"2.1.0"}' \
-  | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$scoped_fx" bash "$SCRIPT" >/dev/null 2>&1
+  | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$scoped_fx" "$BASH" "$SCRIPT" >/dev/null 2>&1
 for i in $(seq 1 50); do [ -f "$USAGE_CACHE" ] || [ -f "$USAGE_CACHE.err" ] && break; sleep 0.1; done
-fable=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"effort":"medium","version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
-opus=$(echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
+fable=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"effort":"medium","version":"2.1.0"}' | "$BASH" "$SCRIPT" 2>/dev/null | strip)
+opus=$(echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "Per-model weekly limit rides in the weekly segment, for the running model only" \
   "$([[ "$fable" == *"⧖ 81% ⣿⣿⣿⣿⣿⣿⣿⣿⣀⣀ (Fable 89%) ↻"* ]] && [[ "$opus" != *"Fable"* ]] && [[ "$opus" == *"⧖ 81% ⣿⣿⣿⣿⣿⣿⣿⣿⣀⣀ ↻"* ]] && echo ok)" "$fable // $opus"
-narrow=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"effort":"medium","version":"2.1.0"}' | COLUMNS=44 bash "$SCRIPT" 2>/dev/null | strip)
+narrow=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"effort":"medium","version":"2.1.0"}' | COLUMNS=44 "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "Narrow terminal: short model names (◆ Fab 5.2 med, ⧖ 81% (Fab 89%) ↻…)" \
   "$([[ "$narrow" == *"◆ Fab 5.2 med"* ]] && [[ "$narrow" == *"⧖ 81% (Fab 89%) ↻"* ]] && [[ "$narrow" != *"Fable"* ]] && echo ok)" "$narrow"
 # a model limit that resets at a different time carries its own reset inside the parentheses
 printf '81\037%s\037%s\037Fable=89=%s' "$((port_now + 400000))" "$port_now" "$((port_now + 200000))" | sed $'s/^/\037'"0"$'\037/' > "$USAGE_CACHE"
-differ=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
+differ=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"version":"2.1.0"}' | "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "Model limit with its own reset time shows it inside the parentheses" "$([[ "$differ" =~ \(Fable\ 89%\ ↻[A-Z][a-z]+\.?\ [0-9]+\)\ ↻ ]] && echo ok)" "$differ"
 rm -f "$USAGE_CACHE" "$USAGE_CACHE.err"
 # The endpoint rounds utilization/percent to whole numbers (99.6 arrives as 100.0); the *_precise
@@ -1309,9 +1309,9 @@ rm -f "$USAGE_CACHE" "$USAGE_CACHE.err"
 printf '{"five_hour":null,"seven_day":{"utilization":100.0,"utilization_precise":99.6,"resets_at":"%s"},"limits":[{"kind":"weekly_scoped","percent":100,"percent_precise":99.8,"resets_at":"%s","scope":{"model":{"id":null,"display_name":"Fable"}}}]}' \
   "$(iso $((port_now + 400000)))" "$(iso $((port_now + 400000)))" > "$scoped_fx"
 echo '{"model":{"display_name":"Claude Fable 5.2"},"version":"2.1.0"}' \
-  | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$scoped_fx" bash "$SCRIPT" >/dev/null 2>&1
+  | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$scoped_fx" "$BASH" "$SCRIPT" >/dev/null 2>&1
 for i in $(seq 1 50); do [ -f "$USAGE_CACHE" ] || [ -f "$USAGE_CACHE.err" ] && break; sleep 0.1; done
-precise=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
+precise=$(echo '{"model":{"display_name":"Claude Fable 5.2"},"version":"2.1.0"}' | "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "Endpoint's precise utilization wins over its rounded one (99.6 → 99%, not 100%)" \
   "$([[ "$precise" == *"⧖ 99% ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣀ (Fable 99%) ↻"* ]] && echo ok)" "$precise"
 [[ "$precise" != *"left"* ]] || check "No credits segment while no limit is spent" no "$precise"
@@ -1328,9 +1328,9 @@ credits_case() {   # $1 = JSON for the usage response's credit fields, $2 = prep
   printf '%s' "$2" > "$credits_fx"
   echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' \
     | CLAUDE_SL_USAGE_TTL=1 CLAUDE_SL_USAGE_TOKEN=dummy CLAUDE_SL_USAGE_URL="file://$scoped_fx" \
-      CLAUDE_SL_CREDITS_URL="file://$credits_fx" bash "$SCRIPT" >/dev/null 2>&1
+      CLAUDE_SL_CREDITS_URL="file://$credits_fx" "$BASH" "$SCRIPT" >/dev/null 2>&1
   for i in $(seq 1 50); do [ -f "$USAGE_CACHE" ] || [ -f "$USAGE_CACHE.err" ] && break; sleep 0.1; done
-  echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip
+  echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | "$BASH" "$SCRIPT" 2>/dev/null | strip
 }
 SPEND_ON='"spend":{"enabled":true,"used":{"amount_minor":1049,"currency":"USD","exponent":2},"limit":{"amount_minor":250000,"currency":"USD","exponent":2},"balance":null}'
 BAL='{"amount":23451,"currency":"USD","balance":{"money":null,"credits":{"amount_minor":23451,"exponent":2}},"auto_reload_settings":null}'
@@ -1368,23 +1368,23 @@ check "Balance unavailable: no credits segment rather than a guess" "$([[ "$out"
 # A record in another layout (an earlier build wrote "<left>=<used>=<dp>=<currency>") is ignored.
 rm -f "$CREDITS_ANCHOR"
 printf '\037\037100.0\037%s\037%s\037\037248633=1367=2=USD' "$((port_now + 400000))" "$port_now" > "$USAGE_CACHE"
-out=$(echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
+out=$(echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "A credits record in another layout is ignored" "$([[ "$out" != *"credits"* ]] && [ ! -f "$CREDITS_ANCHOR" ] && echo ok)" "$out"
 # Below 100% the anchor is dropped.
 printf '\037\03799.0\037%s\037%s\037\03723451=2=248000=0' "$((port_now + 400000))" "$port_now" > "$USAGE_CACHE"
 printf '%s\037%s' "$port_now" 23451 > "$CREDITS_ANCHOR"
-out=$(echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | bash "$SCRIPT" 2>/dev/null | strip)
+out=$(echo '{"model":{"display_name":"Claude Opus 5.5"},"version":"2.1.0"}' | "$BASH" "$SCRIPT" 2>/dev/null | strip)
 check "No spent limit: no credits segment, and the burn anchor is dropped" "$([[ "$out" != *"credits"* ]] && [ ! -f "$CREDITS_ANCHOR" ] && echo ok)" "$out"
 rm -f "$credits_fx" "$CREDITS_ANCHOR"
 rm -f "$scoped_fx" "$USAGE_CACHE" "$USAGE_CACHE.err"
 
 # P12: a shared (sticky) temp dir gets a private per-uid subdirectory; an unusable one falls back to ~/.cache
 shared_tmp=$(mktemp -d); chmod 1777 "$shared_tmp"; xdg=$(mktemp -d)
-echo "$port_json" | env -u CLAUDE_SL_CACHE_DIR TMPDIR="$shared_tmp" XDG_CACHE_HOME="$xdg" bash "$SCRIPT" >/dev/null 2>&1
+echo "$port_json" | env -u CLAUDE_SL_CACHE_DIR TMPDIR="$shared_tmp" XDG_CACHE_HOME="$xdg" "$BASH" "$SCRIPT" >/dev/null 2>&1
 sub="$shared_tmp/claude-sl-$(id -u)"
 loose=$(find "$shared_tmp" -maxdepth 1 -type f | wc -l | tr -d ' ')
 check "Shared temp dir: caches go in a private per-uid subdirectory" "$([ -f "$sub/claude-sl-rate-acct-a" ] && [ "$loose" = 0 ] && echo ok)" "loose files: $loose"
-echo "$port_json" | env -u CLAUDE_SL_CACHE_DIR TMPDIR="/nonexistent/tmp" XDG_CACHE_HOME="$xdg" bash "$SCRIPT" >/dev/null 2>&1
+echo "$port_json" | env -u CLAUDE_SL_CACHE_DIR TMPDIR="/nonexistent/tmp" XDG_CACHE_HOME="$xdg" "$BASH" "$SCRIPT" >/dev/null 2>&1
 check "Unusable temp dir: caches fall back to the XDG cache dir" "$([ -f "$xdg/claude-sl/claude-sl-rate-acct-a" ] && echo ok)" "$(ls -A "$xdg")"
 rm -rf "$shared_tmp" "$xdg"
 
@@ -1394,7 +1394,7 @@ echo "  Rapid redraw test (20 iterations)..."
 redraw_pass=true
 redraw_fail_iter=0
 for i in $(seq 1 20); do
-  out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 4.6"},"context_window":{"used_percentage":42},"rate_limits":{"five_hour":{"used_percentage":15}},"output_style":"Learning","session_name":"test"}' | bash "$SCRIPT" 2>/dev/null)
+  out=$(echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 4.6"},"context_window":{"used_percentage":42},"rate_limits":{"five_hour":{"used_percentage":15}},"output_style":"Learning","session_name":"test"}' | "$BASH" "$SCRIPT" 2>/dev/null)
   lc=$(printf '%s' "$out" | wc -l | tr -d ' ')
   if [ "$lc" -ne 3 ]; then
     redraw_pass=false
@@ -1417,7 +1417,7 @@ echo "  Performance test (10 iterations)..."
 TOTAL=$((TOTAL + 1))
 start_s=$(date +%s)
 for i in $(seq 1 10); do
-  echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 4.6"},"context_window":{"used_percentage":42},"rate_limits":{"five_hour":{"used_percentage":15}},"output_style":"Learning","session_name":"test"}' | bash "$SCRIPT" > /dev/null 2>&1
+  echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 4.6"},"context_window":{"used_percentage":42},"rate_limits":{"five_hour":{"used_percentage":15}},"output_style":"Learning","session_name":"test"}' | "$BASH" "$SCRIPT" > /dev/null 2>&1
 done
 end_s=$(date +%s)
 elapsed=$((end_s - start_s))
@@ -1433,14 +1433,14 @@ fi
 echo ""
 echo "━━━ Visual Sample Output ━━━"
 echo ""
-echo '{"workspace":{"current_dir":"/Users/tedserbinski/Documents/projects"},"model":{"display_name":"Claude Opus 4.6"},"context_window":{"used_percentage":23},"cost":{"total_lines_added":35,"total_lines_removed":31},"rate_limits":{"five_hour":{"used_percentage":8}},"output_style":"Learning","session_name":"","session_id":"abc12345-xxxx"}' | bash "$SCRIPT" 2>/dev/null
+echo '{"workspace":{"current_dir":"/Users/tedserbinski/Documents/projects"},"model":{"display_name":"Claude Opus 4.6"},"context_window":{"used_percentage":23},"cost":{"total_lines_added":35,"total_lines_removed":31},"rate_limits":{"five_hour":{"used_percentage":8}},"output_style":"Learning","session_name":"","session_id":"abc12345-xxxx"}' | "$BASH" "$SCRIPT" 2>/dev/null
 echo ""
-echo '{"workspace":{"current_dir":"/Users/tedserbinski/Documents/projects/loretta"},"model":{"display_name":"Claude Sonnet 4.6"},"context_window":{"used_percentage":67},"cost":{"total_lines_added":200,"total_lines_removed":150},"rate_limits":{"five_hour":{"used_percentage":55}},"output_style":"Explanatory","session_name":"dev-session"}' | bash "$SCRIPT" 2>/dev/null
+echo '{"workspace":{"current_dir":"/Users/tedserbinski/Documents/projects/loretta"},"model":{"display_name":"Claude Sonnet 4.6"},"context_window":{"used_percentage":67},"cost":{"total_lines_added":200,"total_lines_removed":150},"rate_limits":{"five_hour":{"used_percentage":55}},"output_style":"Explanatory","session_name":"dev-session"}' | "$BASH" "$SCRIPT" 2>/dev/null
 echo ""
-echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 4.6"},"context_window":{"used_percentage":91},"rate_limits":{"five_hour":{"used_percentage":88}}}' | bash "$SCRIPT" 2>/dev/null
+echo '{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Claude Opus 4.6"},"context_window":{"used_percentage":91},"rate_limits":{"five_hour":{"used_percentage":88}}}' | "$BASH" "$SCRIPT" 2>/dev/null
 echo ""
 # Both windows live: solid bars, % on the left, absolute reset times (session today, week dated)
-echo "{\"workspace\":{\"current_dir\":\"/Users/tedserbinski/Github/loretta\"},\"model\":{\"display_name\":\"Claude Opus 4.7 (1M context)\"},\"context_window\":{\"used_percentage\":74},\"rate_limits\":{\"five_hour\":{\"used_percentage\":84,\"resets_at\":$(($(date +%s)+10800))},\"seven_day\":{\"used_percentage\":38,\"resets_at\":$(($(date +%s)+5*86400))}}}" | bash "$SCRIPT" 2>/dev/null
+echo "{\"workspace\":{\"current_dir\":\"/Users/tedserbinski/Github/loretta\"},\"model\":{\"display_name\":\"Claude Opus 4.7 (1M context)\"},\"context_window\":{\"used_percentage\":74},\"rate_limits\":{\"five_hour\":{\"used_percentage\":84,\"resets_at\":$(($(date +%s)+10800))},\"seven_day\":{\"used_percentage\":38,\"resets_at\":$(($(date +%s)+5*86400))}}}" | "$BASH" "$SCRIPT" 2>/dev/null
 echo ""
 
 # --- Summary ---
